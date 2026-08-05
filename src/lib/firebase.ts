@@ -10,12 +10,26 @@ export const db = getFirestore(app, (firebaseConfig as any).firestoreDatabaseId)
 
 export const googleProvider = new GoogleAuthProvider();
 
+export function signInAsGuest() {
+  return {
+    uid: "guest-user-" + Math.random().toString(36).substring(2, 9),
+    displayName: "Guest Candidate",
+    email: "guest@dach-matcher.com",
+    photoURL: null,
+    isAnonymous: true,
+  } as any;
+}
+
 export async function signInWithGoogle() {
   try {
     const result = await signInWithPopup(auth, googleProvider);
     return result.user;
-  } catch (error) {
+  } catch (error: any) {
     console.error("Auth Error:", error);
+    if (error?.code === "auth/api-key-not-valid" || error?.message?.includes("api-key-not-valid")) {
+      console.warn("Firebase Auth API Key is restricted or invalid. Activating guest mode fallback.");
+      return signInAsGuest();
+    }
     throw error;
   }
 }

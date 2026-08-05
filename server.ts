@@ -281,10 +281,10 @@ async function startServer() {
           Return a JSON object exactly in this format:
           {
             "summary": "Tailored professional summary",
-            "reorderedSkills": ["Skill A", "Skill B", ...],
+            "reorderedSkills": ["Skill A", "Skill B"],
             "tailoredBullets": ["Bullet 1", "Bullet 2", "Bullet 3", "Bullet 4", "Bullet 5"],
-            "missingKeywords": ["Keyword 1", "Keyword 2", ...],
-            "exaggerationWarnings": ["Warning 1", ...],
+            "missingKeywords": ["Keyword 1", "Keyword 2"],
+            "exaggerationWarnings": ["Warning 1"],
             "atsExportText": "Complete plain text CV optimized for ATS"
           }
         `;
@@ -313,8 +313,98 @@ async function startServer() {
           2. Explicitly identify gaps where CV doesn't match Job Requirements.
           3. Match job language (German/English).
         `;
+      } else if (type === "cover_letter") {
+        prompt = `
+          You are an expert DACH HR Specialist. Generate a formal German (Anschreiben - DIN 5008) or English Cover Letter and Recruiter Pitch for this job.
+          
+          CANDIDATE: ${JSON.stringify(profile)}
+          JOB: ${JSON.stringify(job)}
+          
+          RETURN JSON FORMAT:
+          {
+            "subjectLine": "Bewerbung als [Title] - [Candidate Name]",
+            "salutation": "Sehr geehrte Damen und Herren / Dear Hiring Team,",
+            "openingHook": "High impact opening linking candidate experience to company goals",
+            "coreValueParagraph": "Detailed paragraph bridging 2-3 key achievements from candidate profile to job requirements",
+            "dachCultureFit": "Specific mention of DACH market alignment (e.g., German language level, local mobility, willingness to relocate)",
+            "closingAndCallToAction": "Professional closing stating availability and salary expectation range",
+            "fullLetterFormatted": "Complete copy-paste ready Anschreiben",
+            "pitch60s": "A 60-second verbal pitch candidate can use in networking calls"
+          }
+        `;
+      } else if (type === "salary_benchmark") {
+        prompt = `
+          You are a DACH Compensation & Benefits Specialist. Analyze salary benchmarks and tax breakdown for this role.
+          
+          CANDIDATE: ${JSON.stringify(profile)}
+          JOB: ${JSON.stringify(job)}
+          
+          RETURN JSON FORMAT:
+          {
+            "country": "Austria / Germany / Switzerland",
+            "estimatedGrossRangeYearly": "€60,000 - €75,000",
+            "monthlyStructure": "14 salaries per year (AT) or 12-13 (DE/CH) with bonus info",
+            "estimatedNetMonthly": "€2,800 - €3,400 after taxes/social security",
+            "keyNegotiationPoints": ["Point 1: High demand skill X", "Point 2: Seniority alignment", "Point 3: Relocation/Remote allowance"],
+            "negotiationScriptGerman": "Script in professional German for salary negotiation in interview",
+            "negotiationScriptEnglish": "Script in English for salary negotiation"
+          }
+        `;
+      } else if (type === "skill_gap") {
+        prompt = `
+          You are a DACH Tech Career Advisor. Identify skill gaps between candidate profile and job posting, and generate a 14-day micro-learning roadmap.
+          
+          CANDIDATE: ${JSON.stringify(profile)}
+          JOB: ${JSON.stringify(job)}
+          
+          RETURN JSON FORMAT:
+          {
+            "overallMatchScore": 85,
+            "missingRequiredSkills": ["Skill A", "Skill B"],
+            "niceToHaveGaps": ["Gap 1"],
+            "roadmapDays": [
+              {"day": "Days 1-3", "focus": "Core concept focus", "action": "Watch X, build quick micro-project", "freeResource": "Official docs / Free learning link"},
+              {"day": "Days 4-7", "focus": "Hands-on application", "action": "Implement feature Y", "freeResource": "GitHub repo template"},
+              {"day": "Days 8-14", "focus": "Portfolio integration", "action": "Add key bullet point to CV with new project", "freeResource": "DACH cert recommendation"}
+            ],
+            "cvEnhancementTips": ["How to frame existing adjacent experience positively"]
+          }
+        `;
+      } else if (type === "cold_outreach") {
+        prompt = `
+          You are a DACH Executive Headhunter. Write 2 personalized outreach messages for XING and LinkedIn recruiters for this role.
+          
+          CANDIDATE: ${JSON.stringify(profile)}
+          JOB: ${JSON.stringify(job)}
+          
+          RETURN JSON FORMAT:
+          {
+            "xingMessageGerman": "Formal German message using 'Sie' addressing HR or Hiring Manager",
+            "linkedInMessageEnglish": "Direct, engaging LinkedIn InMail or connection request note",
+            "followUpMessage": "Polite follow-up message if no response after 5 days",
+            "keyHooksUsed": ["Hook 1", "Hook 2"]
+          }
+        `;
+      } else if (type === "visa_guide") {
+        prompt = `
+          You are a DACH Immigration and Relocation Consultant. Provide visa and relocation analysis for candidate's target country.
+          
+          CANDIDATE: ${JSON.stringify(profile)}
+          JOB: ${JSON.stringify(job)}
+          
+          RETURN JSON FORMAT:
+          {
+            "targetCountry": "Austria / Germany / Switzerland",
+            "visaCategory": "Rot-Weiß-Rot Karte (AT) / EU Blue Card (DE) / Chancenkarte (DE) / Work Permit (CH)",
+            "eligibilityStatus": "High / Medium / Requires Degree Verification",
+            "estimatedPointsScore": "e.g., 75/100 points based on qualification, age, language, experience",
+            "requiredDocuments": ["University Degree / Anabin", "German/English Certificate", "Proof of Salary Threshold"],
+            "nextSteps": ["Step 1: Check Anabin database", "Step 2: Obtain job offer with minimum salary", "Step 3: Submit at embassy"],
+            "localRegistrationAdvice": "Meldezettel, E-Card, Social Security & Tax ID setup guidance"
+          }
+        `;
       } else {
-        prompt = `Generate general interview prep for: ${JSON.stringify(job)}`;
+        prompt = `Generate general career advice for: ${JSON.stringify(job)}`;
       }
 
       const response = await ai.models.generateContent({

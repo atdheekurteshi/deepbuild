@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { onAuthStateChanged, User } from "firebase/auth";
-import { auth, signInWithGoogle, db } from "./lib/firebase";
+import { auth, signInWithGoogle, signInAsGuest, db } from "./lib/firebase";
 import { UserProfile, JobPosting, JobMatch, SystemFeedback, CompanySource, AppSettings } from "./types";
 import { 
   Search, 
@@ -43,7 +43,19 @@ import {
   LayoutDashboard,
   FileEdit,
   Users,
-  Sparkles
+  Sparkles,
+  DollarSign,
+  Send,
+  FileCheck,
+  Plane,
+  Copy,
+  Check,
+  BookOpen,
+  Target,
+  TrendingUp,
+  Compass,
+  HelpCircle,
+  Lightbulb
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { 
@@ -245,41 +257,65 @@ const Header = ({ user, isAdmin, currentView, setView, onLogin, onLogout }: {
   onLogin: () => void; 
   onLogout: () => void 
 }) => (
-  <header className="flex items-center justify-between px-6 py-4 border-b border-gray-100 bg-white/80 backdrop-blur-md sticky top-0 z-50">
+  <header className="flex items-center justify-between px-4 sm:px-6 py-4 border-b border-gray-100 bg-white/90 backdrop-blur-md sticky top-0 z-50 transition-all">
     <div 
-      className="flex items-center space-x-2 cursor-pointer group"
+      tabIndex={0}
+      role="button"
+      className="flex items-center space-x-3 cursor-pointer group focus:outline-none focus:ring-2 focus:ring-indigo-500 rounded-xl p-1"
       onClick={(e) => {
         e.preventDefault();
         setView("hero");
       }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          setView("hero");
+        }
+      }}
     >
-      <div className="w-10 h-10 bg-indigo-600 rounded-xl flex items-center justify-center text-white font-bold text-xl shadow-lg shadow-indigo-200 group-hover:scale-110 transition-transform">
-        <Star size={24} />
+      <div className="w-10 h-10 bg-indigo-600 rounded-xl flex items-center justify-center text-white font-bold text-xl shadow-lg shadow-indigo-200 group-hover:scale-105 transition-transform shrink-0">
+        <Star size={22} />
       </div>
       <span className="font-sans font-bold text-xl tracking-tight text-gray-900 group-hover:text-indigo-600 transition-colors">DACH Matcher</span>
     </div>
     
-    <div className="flex items-center space-x-4">
+    <div className="flex items-center space-x-3 sm:space-x-4">
       {isAdmin && (
         <button 
+          type="button"
           onClick={() => setView(currentView === "admin" ? "dashboard" : "admin")}
-          className={`flex items-center space-x-2 px-4 py-2 rounded-xl text-sm font-bold transition-all ${currentView === 'admin' ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-100' : 'text-gray-500 hover:bg-gray-50'}`}
+          className={`flex items-center space-x-2 px-4 py-2.5 rounded-xl text-sm font-bold min-h-[48px] transition-all focus:outline-none focus:ring-2 focus:ring-indigo-500 ${currentView === 'admin' ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-100' : 'text-gray-600 hover:bg-gray-100'}`}
         >
           <Shield size={18} />
           <span className="hidden sm:inline">{currentView === 'admin' ? 'Exit Admin' : 'Admin'}</span>
         </button>
       )}
       {user ? (
-        <div className="flex items-center space-x-4">
-          <div className="text-right hidden sm:block">
-            <p className="text-xs font-black text-gray-900 leading-none mb-1">{user.displayName || 'Candidate'}</p>
-            <p className="text-[10px] text-gray-400 font-bold uppercase tracking-widest">{isAdmin ? 'Administrator' : 'Premium Member'}</p>
+        <div className="flex items-center space-x-3">
+          <div className="flex items-center space-x-3 bg-gray-50 border border-gray-200/80 rounded-full py-1 px-3 shadow-xs">
+            <div className="w-9 h-9 rounded-full overflow-hidden bg-indigo-900 border border-indigo-800 flex items-center justify-center shrink-0 shadow-inner">
+              <img 
+                src="https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=150&q=80" 
+                alt="DACH Candidate avatar" 
+                className="w-full h-full object-cover"
+                onError={(e) => {
+                  // Fallback avatar if external image is offline
+                  e.currentTarget.style.display = 'none';
+                }}
+              />
+              <span className="text-white font-black text-[10px] uppercase" title="DACH Candidate">DACH</span>
+            </div>
+            <div className="text-right hidden sm:block">
+              <p className="text-xs font-black text-gray-900 leading-none mb-0.5">{user.displayName || 'Candidate'}</p>
+              <p className="text-[9px] text-indigo-600 font-bold uppercase tracking-widest">{isAdmin ? 'Administrator' : 'DACH Candidate (AT/DE/CH)'}</p>
+            </div>
           </div>
           <button 
             type="button"
             onClick={onLogout}
-            className="p-2 hover:bg-red-50 rounded-full transition-colors text-gray-400 hover:text-red-500"
+            className="p-3 hover:bg-red-50 rounded-full transition-colors text-gray-400 hover:text-red-500 min-h-[48px] min-w-[48px] flex items-center justify-center focus:outline-none focus:ring-2 focus:ring-red-500"
             title="Sign Out"
+            aria-label="Sign Out"
           >
             <LogOut size={20} />
           </button>
@@ -288,7 +324,7 @@ const Header = ({ user, isAdmin, currentView, setView, onLogin, onLogout }: {
         <button 
           type="button"
           onClick={onLogin}
-          className="bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2 rounded-full font-medium transition-all shadow-sm active:scale-95"
+          className="bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white px-6 py-2.5 rounded-full font-bold text-sm min-h-[48px] transition-all shadow-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 flex items-center justify-center"
         >
           Login
         </button>
@@ -2599,6 +2635,474 @@ const InterviewPrepModal = ({ profile, job, onClose }: { profile: UserProfile, j
   );
 };
 
+/* --- 1. Cover Letter & DIN 5008 Anschreiben Generator --- */
+const CoverLetterModal = ({ profile, job, onClose }: { profile: UserProfile, job: any, onClose: () => void }) => {
+  const [data, setData] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const fetchCoverLetter = async () => {
+      try {
+        const res = await fetch("/api/generate-artifact", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ type: "cover_letter", profile, job }),
+          signal: controller.signal
+        });
+        const result = await res.json();
+        if (!controller.signal.aborted) setData(result);
+      } catch (e: any) {
+        if (e.name !== 'AbortError') console.error(e);
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    };
+    fetchCoverLetter();
+    return () => controller.abort();
+  }, [profile, job]);
+
+  const handleCopy = (text: string) => {
+    navigator.clipboard.writeText(text);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  return (
+    <div className="fixed inset-0 bg-black/40 backdrop-blur-sm z-[70] flex items-center justify-center p-4 sm:p-6 overflow-y-auto">
+      <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="bg-white rounded-3xl w-full max-w-3xl overflow-hidden shadow-2xl flex flex-col max-h-[90vh]">
+        <div className="p-6 border-b border-gray-100 flex items-center justify-between bg-white sticky top-0 z-10">
+          <div className="flex items-center space-x-3">
+            <div className="p-2.5 bg-indigo-50 text-indigo-600 rounded-2xl"><FileText size={22} /></div>
+            <div>
+              <h3 className="text-lg font-bold text-gray-900">AI Cover Letter & DIN 5008 Anschreiben</h3>
+              <p className="text-xs text-gray-500">Tailored German/English application letter for {job.company}</p>
+            </div>
+          </div>
+          <button onClick={onClose} className="p-2 text-gray-400 hover:text-gray-600 rounded-full hover:bg-gray-100"><X size={20} /></button>
+        </div>
+
+        {loading ? (
+          <div className="flex-1 flex flex-col items-center justify-center py-20 space-y-4">
+            <Loader2 size={36} className="animate-spin text-indigo-600" />
+            <p className="text-sm font-bold text-gray-700">Drafting German DIN 5008 Anschreiben & Pitch...</p>
+          </div>
+        ) : data ? (
+          <div className="p-6 overflow-y-auto space-y-6">
+            <div className="bg-indigo-50/60 border border-indigo-100 rounded-2xl p-4 flex items-center justify-between">
+              <div>
+                <p className="text-[10px] font-black uppercase tracking-wider text-indigo-600">Subject Line</p>
+                <p className="text-sm font-bold text-gray-900 mt-0.5">{data.subjectLine}</p>
+              </div>
+              <button onClick={() => handleCopy(data.subjectLine)} className="px-3 py-1.5 bg-white text-indigo-600 border border-indigo-200 rounded-xl text-xs font-bold hover:bg-indigo-50 flex items-center space-x-1">
+                {copied ? <Check size={14} /> : <Copy size={14} />}
+                <span>{copied ? 'Copied' : 'Copy'}</span>
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-black uppercase tracking-wider text-gray-500">Formatted Cover Letter</span>
+                <button onClick={() => handleCopy(data.fullLetterFormatted || `${data.salutation}\n\n${data.openingHook}\n\n${data.coreValueParagraph}\n\n${data.dachCultureFit}\n\n${data.closingAndCallToAction}`)} className="px-4 py-2 bg-indigo-600 text-white rounded-xl text-xs font-bold hover:bg-indigo-700 shadow-sm flex items-center space-x-1.5">
+                  <Copy size={14} />
+                  <span>Copy Full Letter</span>
+                </button>
+              </div>
+              <div className="p-5 bg-gray-50 border border-gray-200 rounded-2xl text-xs text-gray-800 space-y-3 font-sans leading-relaxed whitespace-pre-wrap">
+                <p className="font-bold text-gray-900">{data.salutation}</p>
+                <p>{data.openingHook}</p>
+                <p>{data.coreValueParagraph}</p>
+                {data.dachCultureFit && <p className="p-3 bg-amber-50/60 border border-amber-200/60 rounded-xl text-amber-900 font-medium">{data.dachCultureFit}</p>}
+                <p>{data.closingAndCallToAction}</p>
+              </div>
+            </div>
+
+            {data.pitch60s && (
+              <div className="p-5 bg-emerald-50/70 border border-emerald-100 rounded-2xl space-y-2">
+                <div className="flex items-center space-x-2 text-emerald-800 font-bold text-xs">
+                  <Sparkles size={16} />
+                  <span>60-Second Elevator Pitch (For Phone/Screening Calls)</span>
+                </div>
+                <p className="text-xs text-emerald-950 leading-relaxed italic">"{data.pitch60s}"</p>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="p-12 text-center text-gray-500">Failed to generate cover letter.</div>
+        )}
+      </motion.div>
+    </div>
+  );
+};
+
+/* --- 2. AI Salary Benchmark & Tax Calculator --- */
+const SalaryBenchmarkModal = ({ profile, job, onClose }: { profile: UserProfile, job: any, onClose: () => void }) => {
+  const [data, setData] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const fetchSalary = async () => {
+      try {
+        const res = await fetch("/api/generate-artifact", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ type: "salary_benchmark", profile, job }),
+          signal: controller.signal
+        });
+        const result = await res.json();
+        if (!controller.signal.aborted) setData(result);
+      } catch (e: any) {
+        if (e.name !== 'AbortError') console.error(e);
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    };
+    fetchSalary();
+    return () => controller.abort();
+  }, [profile, job]);
+
+  return (
+    <div className="fixed inset-0 bg-black/40 backdrop-blur-sm z-[70] flex items-center justify-center p-4 sm:p-6 overflow-y-auto">
+      <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="bg-white rounded-3xl w-full max-w-3xl overflow-hidden shadow-2xl flex flex-col max-h-[90vh]">
+        <div className="p-6 border-b border-gray-100 flex items-center justify-between bg-white sticky top-0 z-10">
+          <div className="flex items-center space-x-3">
+            <div className="p-2.5 bg-emerald-50 text-emerald-600 rounded-2xl"><DollarSign size={22} /></div>
+            <div>
+              <h3 className="text-lg font-bold text-gray-900">AI DACH Salary & Tax Benchmark</h3>
+              <p className="text-xs text-gray-500">Gross-to-Net calculator & negotiation insights for {job.company}</p>
+            </div>
+          </div>
+          <button onClick={onClose} className="p-2 text-gray-400 hover:text-gray-600 rounded-full hover:bg-gray-100"><X size={20} /></button>
+        </div>
+
+        {loading ? (
+          <div className="flex-1 flex flex-col items-center justify-center py-20 space-y-4">
+            <Loader2 size={36} className="animate-spin text-emerald-600" />
+            <p className="text-sm font-bold text-gray-700">Calculating DACH Market Salary & Tax Adjustments...</p>
+          </div>
+        ) : data ? (
+          <div className="p-6 overflow-y-auto space-y-6">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="p-4 bg-emerald-50 border border-emerald-100 rounded-2xl">
+                <span className="text-[10px] font-black uppercase text-emerald-700 tracking-wider">Gross Range (Yearly)</span>
+                <p className="text-xl font-black text-emerald-900 mt-1">{data.estimatedGrossRangeYearly}</p>
+                <p className="text-[10px] text-emerald-600 font-bold mt-1">{data.country}</p>
+              </div>
+              <div className="p-4 bg-indigo-50 border border-indigo-100 rounded-2xl">
+                <span className="text-[10px] font-black uppercase text-indigo-700 tracking-wider">Salary Structure</span>
+                <p className="text-sm font-bold text-indigo-900 mt-1">{data.monthlyStructure}</p>
+              </div>
+              <div className="p-4 bg-amber-50 border border-amber-100 rounded-2xl">
+                <span className="text-[10px] font-black uppercase text-amber-700 tracking-wider">Est. Net Monthly</span>
+                <p className="text-xl font-black text-amber-900 mt-1">{data.estimatedNetMonthly}</p>
+                <p className="text-[10px] text-amber-700 mt-1">After AT/DE/CH taxes</p>
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              <h4 className="text-xs font-black uppercase tracking-wider text-gray-500">Key Negotiation Leverage Points</h4>
+              <div className="space-y-2">
+                {data.keyNegotiationPoints?.map((p: string, i: number) => (
+                  <div key={i} className="flex items-start space-x-2 p-3 bg-gray-50 rounded-xl border border-gray-100">
+                    <CheckCircle size={16} className="text-emerald-500 shrink-0 mt-0.5" />
+                    <span className="text-xs font-medium text-gray-800">{p}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              <h4 className="text-xs font-black uppercase tracking-wider text-gray-500">Interview Negotiation Script (German)</h4>
+              <div className="p-4 bg-gray-900 text-gray-100 rounded-2xl text-xs font-mono leading-relaxed">
+                {data.negotiationScriptGerman}
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="p-12 text-center text-gray-500">Failed to calculate salary benchmark.</div>
+        )}
+      </motion.div>
+    </div>
+  );
+};
+
+/* --- 3. AI Skill Gap & 14-Day Micro-learning Roadmap --- */
+const SkillGapRoadmapModal = ({ profile, job, onClose }: { profile: UserProfile, job: any, onClose: () => void }) => {
+  const [data, setData] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const fetchSkillGap = async () => {
+      try {
+        const res = await fetch("/api/generate-artifact", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ type: "skill_gap", profile, job }),
+          signal: controller.signal
+        });
+        const result = await res.json();
+        if (!controller.signal.aborted) setData(result);
+      } catch (e: any) {
+        if (e.name !== 'AbortError') console.error(e);
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    };
+    fetchSkillGap();
+    return () => controller.abort();
+  }, [profile, job]);
+
+  return (
+    <div className="fixed inset-0 bg-black/40 backdrop-blur-sm z-[70] flex items-center justify-center p-4 sm:p-6 overflow-y-auto">
+      <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="bg-white rounded-3xl w-full max-w-3xl overflow-hidden shadow-2xl flex flex-col max-h-[90vh]">
+        <div className="p-6 border-b border-gray-100 flex items-center justify-between bg-white sticky top-0 z-10">
+          <div className="flex items-center space-x-3">
+            <div className="p-2.5 bg-amber-50 text-amber-600 rounded-2xl"><BookOpen size={22} /></div>
+            <div>
+              <h3 className="text-lg font-bold text-gray-900">AI Skill Gap & 14-Day Roadmap</h3>
+              <p className="text-xs text-gray-500">Actionable plan to bridge qualification gaps for {job.title}</p>
+            </div>
+          </div>
+          <button onClick={onClose} className="p-2 text-gray-400 hover:text-gray-600 rounded-full hover:bg-gray-100"><X size={20} /></button>
+        </div>
+
+        {loading ? (
+          <div className="flex-1 flex flex-col items-center justify-center py-20 space-y-4">
+            <Loader2 size={36} className="animate-spin text-amber-600" />
+            <p className="text-sm font-bold text-gray-700">Analyzing Skill Gaps & Building 14-Day Roadmap...</p>
+          </div>
+        ) : data ? (
+          <div className="p-6 overflow-y-auto space-y-6">
+            <div className="p-4 bg-amber-50/80 border border-amber-200/80 rounded-2xl flex items-center justify-between">
+              <div>
+                <span className="text-[10px] font-black uppercase tracking-wider text-amber-700">Missing Mandatory Skills</span>
+                <div className="flex flex-wrap gap-1.5 mt-2">
+                  {data.missingRequiredSkills?.map((s: string, i: number) => (
+                    <span key={i} className="px-2.5 py-1 bg-white text-amber-900 border border-amber-300 rounded-lg text-xs font-bold">
+                      {s}
+                    </span>
+                  ))}
+                </div>
+              </div>
+              <div className="text-right">
+                <span className="text-2xl font-black text-amber-800">{data.overallMatchScore}%</span>
+                <span className="block text-[9px] text-amber-600 font-bold uppercase">Current Match</span>
+              </div>
+            </div>
+
+            <div className="space-y-4">
+              <h4 className="text-xs font-black uppercase tracking-wider text-gray-500">14-Day Micro-Learning Action Plan</h4>
+              <div className="space-y-3">
+                {data.roadmapDays?.map((item: any, idx: number) => (
+                  <div key={idx} className="p-4 bg-gray-50 border border-gray-100 rounded-2xl space-y-1">
+                    <div className="flex items-center justify-between">
+                      <span className="px-2.5 py-0.5 bg-indigo-600 text-white rounded-md text-[10px] font-bold">{item.day}</span>
+                      <span className="text-xs font-bold text-gray-700">{item.focus}</span>
+                    </div>
+                    <p className="text-xs text-gray-800 mt-2">{item.action}</p>
+                    {item.freeResource && (
+                      <p className="text-[11px] text-indigo-600 font-bold mt-1">Resource: {item.freeResource}</p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="p-12 text-center text-gray-500">Failed to analyze skill gaps.</div>
+        )}
+      </motion.div>
+    </div>
+  );
+};
+
+/* --- 4. AI Cold Outreach & Recruiter Message Drafter --- */
+const ColdOutreachModal = ({ profile, job, onClose }: { profile: UserProfile, job: any, onClose: () => void }) => {
+  const [data, setData] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const fetchOutreach = async () => {
+      try {
+        const res = await fetch("/api/generate-artifact", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ type: "cold_outreach", profile, job }),
+          signal: controller.signal
+        });
+        const result = await res.json();
+        if (!controller.signal.aborted) setData(result);
+      } catch (e: any) {
+        if (e.name !== 'AbortError') console.error(e);
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    };
+    fetchOutreach();
+    return () => controller.abort();
+  }, [profile, job]);
+
+  const handleCopy = (text: string, key: string) => {
+    navigator.clipboard.writeText(text);
+    setCopiedKey(key);
+    setTimeout(() => setCopiedKey(null), 2000);
+  };
+
+  return (
+    <div className="fixed inset-0 bg-black/40 backdrop-blur-sm z-[70] flex items-center justify-center p-4 sm:p-6 overflow-y-auto">
+      <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="bg-white rounded-3xl w-full max-w-3xl overflow-hidden shadow-2xl flex flex-col max-h-[90vh]">
+        <div className="p-6 border-b border-gray-100 flex items-center justify-between bg-white sticky top-0 z-10">
+          <div className="flex items-center space-x-3">
+            <div className="p-2.5 bg-blue-50 text-blue-600 rounded-2xl"><Send size={22} /></div>
+            <div>
+              <h3 className="text-lg font-bold text-gray-900">AI XING & LinkedIn Recruiter Outreach</h3>
+              <p className="text-xs text-gray-500">Personalized outreach messages for recruiters at {job.company}</p>
+            </div>
+          </div>
+          <button onClick={onClose} className="p-2 text-gray-400 hover:text-gray-600 rounded-full hover:bg-gray-100"><X size={20} /></button>
+        </div>
+
+        {loading ? (
+          <div className="flex-1 flex flex-col items-center justify-center py-20 space-y-4">
+            <Loader2 size={36} className="animate-spin text-blue-600" />
+            <p className="text-sm font-bold text-gray-700">Drafting German (Sie) & LinkedIn InMail messages...</p>
+          </div>
+        ) : data ? (
+          <div className="p-6 overflow-y-auto space-y-6">
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-black uppercase tracking-wider text-blue-700">XING Message (German - Formal "Sie")</span>
+                <button onClick={() => handleCopy(data.xingMessageGerman, 'xing')} className="px-3 py-1 bg-blue-50 text-blue-700 border border-blue-200 rounded-lg text-xs font-bold hover:bg-blue-100 flex items-center space-x-1">
+                  {copiedKey === 'xing' ? <Check size={14} /> : <Copy size={14} />}
+                  <span>{copiedKey === 'xing' ? 'Copied' : 'Copy'}</span>
+                </button>
+              </div>
+              <div className="p-4 bg-gray-50 border border-gray-200 rounded-2xl text-xs text-gray-800 leading-relaxed font-sans whitespace-pre-wrap">
+                {data.xingMessageGerman}
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-black uppercase tracking-wider text-indigo-700">LinkedIn InMail (English/German)</span>
+                <button onClick={() => handleCopy(data.linkedInMessageEnglish, 'linkedin')} className="px-3 py-1 bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-lg text-xs font-bold hover:bg-indigo-100 flex items-center space-x-1">
+                  {copiedKey === 'linkedin' ? <Check size={14} /> : <Copy size={14} />}
+                  <span>{copiedKey === 'linkedin' ? 'Copied' : 'Copy'}</span>
+                </button>
+              </div>
+              <div className="p-4 bg-gray-50 border border-gray-200 rounded-2xl text-xs text-gray-800 leading-relaxed font-sans whitespace-pre-wrap">
+                {data.linkedInMessageEnglish}
+              </div>
+            </div>
+
+            {data.followUpMessage && (
+              <div className="p-4 bg-amber-50 border border-amber-100 rounded-2xl space-y-1">
+                <span className="text-[10px] font-black uppercase text-amber-700">5-Day Follow Up Message</span>
+                <p className="text-xs text-amber-900">{data.followUpMessage}</p>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="p-12 text-center text-gray-500">Failed to generate outreach messages.</div>
+        )}
+      </motion.div>
+    </div>
+  );
+};
+
+/* --- 5. AI DACH Visa & Relocation Eligibility Calculator --- */
+const VisaRelocationModal = ({ profile, job, onClose }: { profile: UserProfile, job: any, onClose: () => void }) => {
+  const [data, setData] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const fetchVisa = async () => {
+      try {
+        const res = await fetch("/api/generate-artifact", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ type: "visa_guide", profile, job }),
+          signal: controller.signal
+        });
+        const result = await res.json();
+        if (!controller.signal.aborted) setData(result);
+      } catch (e: any) {
+        if (e.name !== 'AbortError') console.error(e);
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    };
+    fetchVisa();
+    return () => controller.abort();
+  }, [profile, job]);
+
+  return (
+    <div className="fixed inset-0 bg-black/40 backdrop-blur-sm z-[70] flex items-center justify-center p-4 sm:p-6 overflow-y-auto">
+      <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="bg-white rounded-3xl w-full max-w-3xl overflow-hidden shadow-2xl flex flex-col max-h-[90vh]">
+        <div className="p-6 border-b border-gray-100 flex items-center justify-between bg-white sticky top-0 z-10">
+          <div className="flex items-center space-x-3">
+            <div className="p-2.5 bg-purple-50 text-purple-600 rounded-2xl"><Plane size={22} /></div>
+            <div>
+              <h3 className="text-lg font-bold text-gray-900">AI DACH Visa & Relocation Checker</h3>
+              <p className="text-xs text-gray-500">Work permit & immigration point analysis for {job.location || 'DACH'}</p>
+            </div>
+          </div>
+          <button onClick={onClose} className="p-2 text-gray-400 hover:text-gray-600 rounded-full hover:bg-gray-100"><X size={20} /></button>
+        </div>
+
+        {loading ? (
+          <div className="flex-1 flex flex-col items-center justify-center py-20 space-y-4">
+            <Loader2 size={36} className="animate-spin text-purple-600" />
+            <p className="text-sm font-bold text-gray-700">Evaluating Rot-Weiß-Rot / Chancenkarte / EU Blue Card Points...</p>
+          </div>
+        ) : data ? (
+          <div className="p-6 overflow-y-auto space-y-6">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="p-4 bg-purple-50 border border-purple-100 rounded-2xl">
+                <span className="text-[10px] font-black uppercase text-purple-700 tracking-wider">Visa Category</span>
+                <p className="text-sm font-bold text-purple-900 mt-1">{data.visaCategory}</p>
+                <p className="text-[10px] text-purple-600 font-bold mt-0.5">{data.targetCountry}</p>
+              </div>
+              <div className="p-4 bg-emerald-50 border border-emerald-100 rounded-2xl">
+                <span className="text-[10px] font-black uppercase text-emerald-700 tracking-wider">Estimated Score & Status</span>
+                <p className="text-lg font-black text-emerald-900 mt-1">{data.estimatedPointsScore}</p>
+                <span className="inline-block px-2 py-0.5 bg-emerald-200 text-emerald-800 rounded-md text-[10px] font-bold mt-1">{data.eligibilityStatus}</span>
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              <h4 className="text-xs font-black uppercase tracking-wider text-gray-500">Required Documents Checklist</h4>
+              <div className="space-y-2">
+                {data.requiredDocuments?.map((docItem: string, idx: number) => (
+                  <div key={idx} className="flex items-center space-x-2 text-xs font-medium text-gray-800 p-3 bg-gray-50 rounded-xl border border-gray-100">
+                    <FileCheck size={16} className="text-purple-600 shrink-0" />
+                    <span>{docItem}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              <h4 className="text-xs font-black uppercase tracking-wider text-gray-500">Local Registration & Setup (Anmeldung, E-Card, Tax)</h4>
+              <div className="p-4 bg-gray-50 border border-gray-200 rounded-2xl text-xs text-gray-700 leading-relaxed">
+                {data.localRegistrationAdvice}
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="p-12 text-center text-gray-500">Failed to evaluate visa eligibility.</div>
+        )}
+      </motion.div>
+    </div>
+  );
+};
+
 const MarkAppliedModal = ({ 
   onClose, 
   onConfirm 
@@ -2802,6 +3306,11 @@ const JobCard: React.FC<JobCardProps> = ({ profile, job, onUpdateStatus, onUpdat
   const [showDetails, setShowDetails] = useState(false);
   const [showTailoring, setShowTailoring] = useState(false);
   const [showPrep, setShowPrep] = useState(false);
+  const [showCoverLetter, setShowCoverLetter] = useState(false);
+  const [showSalary, setShowSalary] = useState(false);
+  const [showSkillGap, setShowSkillGap] = useState(false);
+  const [showOutreach, setShowOutreach] = useState(false);
+  const [showVisa, setShowVisa] = useState(false);
   const [showMarkAppliedModal, setShowMarkAppliedModal] = useState(false);
   return (
     <motion.div 
@@ -2945,6 +3454,110 @@ const JobCard: React.FC<JobCardProps> = ({ profile, job, onUpdateStatus, onUpdat
               onClose={() => setShowPrep(false)}
             />
           )}
+
+          {showCoverLetter && (
+            <CoverLetterModal
+              profile={profile}
+              job={job}
+              onClose={() => setShowCoverLetter(false)}
+            />
+          )}
+
+          {showSalary && (
+            <SalaryBenchmarkModal
+              profile={profile}
+              job={job}
+              onClose={() => setShowSalary(false)}
+            />
+          )}
+
+          {showSkillGap && (
+            <SkillGapRoadmapModal
+              profile={profile}
+              job={job}
+              onClose={() => setShowSkillGap(false)}
+            />
+          )}
+
+          {showOutreach && (
+            <ColdOutreachModal
+              profile={profile}
+              job={job}
+              onClose={() => setShowOutreach(false)}
+            />
+          )}
+
+          {showVisa && (
+            <VisaRelocationModal
+              profile={profile}
+              job={job}
+              onClose={() => setShowVisa(false)}
+            />
+          )}
+
+          {/* AI Accelerators Suite Ribbon */}
+          <div className="mt-4 pt-3 border-t border-gray-100 flex flex-wrap items-center gap-2 bg-gradient-to-r from-indigo-50/60 via-purple-50/40 to-blue-50/60 p-3 rounded-2xl">
+            <span className="text-[10px] font-black uppercase text-indigo-700 flex items-center space-x-1 mr-1">
+              <Sparkles size={12} className="animate-pulse" />
+              <span>AI Career Accelerators:</span>
+            </span>
+            <button 
+              type="button" 
+              onClick={() => setShowTailoring(true)} 
+              className="px-2.5 py-1 bg-white text-indigo-700 border border-indigo-200/80 hover:bg-indigo-50 rounded-xl text-[11px] font-bold flex items-center space-x-1 shadow-2xs active:scale-95 transition-all"
+            >
+              <FileText size={12} />
+              <span>Tailor CV</span>
+            </button>
+            <button 
+              type="button" 
+              onClick={() => setShowCoverLetter(true)} 
+              className="px-2.5 py-1 bg-white text-purple-700 border border-purple-200/80 hover:bg-purple-50 rounded-xl text-[11px] font-bold flex items-center space-x-1 shadow-2xs active:scale-95 transition-all"
+            >
+              <FileEdit size={12} />
+              <span>Anschreiben</span>
+            </button>
+            <button 
+              type="button" 
+              onClick={() => setShowPrep(true)} 
+              className="px-2.5 py-1 bg-white text-pink-700 border border-pink-200/80 hover:bg-pink-50 rounded-xl text-[11px] font-bold flex items-center space-x-1 shadow-2xs active:scale-95 transition-all"
+            >
+              <BrainCircuit size={12} />
+              <span>Interview Prep</span>
+            </button>
+            <button 
+              type="button" 
+              onClick={() => setShowSalary(true)} 
+              className="px-2.5 py-1 bg-white text-emerald-700 border border-emerald-200/80 hover:bg-emerald-50 rounded-xl text-[11px] font-bold flex items-center space-x-1 shadow-2xs active:scale-95 transition-all"
+            >
+              <DollarSign size={12} />
+              <span>Salary & Tax</span>
+            </button>
+            <button 
+              type="button" 
+              onClick={() => setShowSkillGap(true)} 
+              className="px-2.5 py-1 bg-white text-amber-700 border border-amber-200/80 hover:bg-amber-50 rounded-xl text-[11px] font-bold flex items-center space-x-1 shadow-2xs active:scale-95 transition-all"
+            >
+              <BookOpen size={12} />
+              <span>Skill Roadmap</span>
+            </button>
+            <button 
+              type="button" 
+              onClick={() => setShowOutreach(true)} 
+              className="px-2.5 py-1 bg-white text-blue-700 border border-blue-200/80 hover:bg-blue-50 rounded-xl text-[11px] font-bold flex items-center space-x-1 shadow-2xs active:scale-95 transition-all"
+            >
+              <Send size={12} />
+              <span>XING & LinkedIn</span>
+            </button>
+            <button 
+              type="button" 
+              onClick={() => setShowVisa(true)} 
+              className="px-2.5 py-1 bg-white text-purple-800 border border-purple-300/80 hover:bg-purple-100 rounded-xl text-[11px] font-bold flex items-center space-x-1 shadow-2xs active:scale-95 transition-all"
+            >
+              <Plane size={12} />
+              <span>Visa Check</span>
+            </button>
+          </div>
 
           <div className="flex flex-wrap items-center gap-3 mt-4">
             {job.salaryText && (
@@ -3469,107 +4082,122 @@ export default function App() {
   const [isSavingNotes, setIsSavingNotes] = useState(false);
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (u) => {
-      console.log("Auth State Changed: ", u?.uid || "Logged Out");
-      setUser(u);
-      
-      if (u) {
-        setIsLoading(true);
-        try {
-          const withTimeout = <T,>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> => {
-            return Promise.race([
-              promise,
-              new Promise<never>((_, reject) => 
-                setTimeout(() => reject(new Error(`Timeout: ${label}`)), timeoutMs)
-              )
-            ]);
-          };
+    let unsubscribe = () => {};
+    try {
+      unsubscribe = onAuthStateChanged(
+        auth, 
+        async (u) => {
+          console.log("Auth State Changed: ", u?.uid || "Logged Out");
+          setUser(u);
+          
+          if (u) {
+            setIsLoading(true);
+            try {
+              const withTimeout = <T,>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> => {
+                return Promise.race([
+                  promise,
+                  new Promise<never>((_, reject) => 
+                    setTimeout(() => reject(new Error(`Timeout: ${label}`)), timeoutMs)
+                  )
+                ]);
+              };
 
-          const profileDoc = await withTimeout(getDoc(doc(db, "profiles", u.uid)), 6000, "Fetch profile");
-          if (profileDoc.exists()) {
-            const profileData = profileDoc.data() as UserProfile;
-            setProfile(profileData);
-            setHasParsedCv(true);
-            
-            if (profileData.hasFetchedJobs) {
-              const q = query(collection(db, "matches"), where("userId", "==", u.uid), limit(40));
-              const matchesSnap = await withTimeout(getDocs(q), 6000, "Fetch matched jobs");
-              
-              const matchDocsList: any[] = [];
-              matchesSnap.forEach(docSnap => {
-                matchDocsList.push(docSnap.data());
-              });
-              
-              let loadedMatches: any[] = [];
-              
-              if (matchDocsList.length > 0) {
-                try {
-                  const jobIds = matchDocsList.map(m => m.jobId).filter(Boolean);
-                  const uniqueJobIds = Array.from(new Set(jobIds));
+              const profileDoc = await withTimeout(getDoc(doc(db, "profiles", u.uid)), 6000, "Fetch profile");
+              if (profileDoc.exists()) {
+                const profileData = profileDoc.data() as UserProfile;
+                setProfile(profileData);
+                setHasParsedCv(true);
+                
+                if (profileData.hasFetchedJobs) {
+                  const q = query(collection(db, "matches"), where("userId", "==", u.uid), limit(40));
+                  const matchesSnap = await withTimeout(getDocs(q), 6000, "Fetch matched jobs");
                   
-                  const jobDocsList: any[] = [];
-                  const chunkSize = 30;
-                  for (let i = 0; i < uniqueJobIds.length; i += chunkSize) {
-                    const chunk = uniqueJobIds.slice(i, i + chunkSize);
-                    const jobsQuery = query(collection(db, "jobs"), where(documentId(), "in", chunk));
-                    const jobsSnap = await getDocs(jobsQuery);
-                    jobsSnap.forEach(dSnap => {
-                      jobDocsList.push(dSnap.data());
-                    });
-                  }
-                  
-                  matchDocsList.forEach(matchData => {
-                    const job = jobDocsList.find(j => j.id === matchData.jobId);
-                    if (job) {
-                      loadedMatches.push({
-                        ...job,
-                        matchData: matchData
-                      });
-                    }
+                  const matchDocsList: any[] = [];
+                  matchesSnap.forEach(docSnap => {
+                    matchDocsList.push(docSnap.data());
                   });
-                } catch (fetchJobsErr) {
-                  console.error("Failed to load real jobs corresponding to matches:", fetchJobsErr);
-                }
-              }
-              
-              if (loadedMatches.length === 0) {
-                // Graceful fallback to MOCK_JOBS to prevent empty dashboard
-                loadedMatches = MOCK_JOBS.map(job => {
-                  let matchDataToUse = { ...job.matchData };
-                  const foundMatch = matchDocsList.find(m => m.jobId === job.id);
-                  if (foundMatch) {
-                    matchDataToUse = { ...matchDataToUse, ...foundMatch };
+                  
+                  let loadedMatches: any[] = [];
+                  
+                  if (matchDocsList.length > 0) {
+                    try {
+                      const jobIds = matchDocsList.map(m => m.jobId).filter(Boolean);
+                      const uniqueJobIds = Array.from(new Set(jobIds));
+                      
+                      const jobDocsList: any[] = [];
+                      const chunkSize = 30;
+                      for (let i = 0; i < uniqueJobIds.length; i += chunkSize) {
+                        const chunk = uniqueJobIds.slice(i, i + chunkSize);
+                        const jobsQuery = query(collection(db, "jobs"), where(documentId(), "in", chunk));
+                        const jobsSnap = await getDocs(jobsQuery);
+                        jobsSnap.forEach(dSnap => {
+                          jobDocsList.push(dSnap.data());
+                        });
+                      }
+                      
+                      matchDocsList.forEach(matchData => {
+                        const job = jobDocsList.find(j => j.id === matchData.jobId);
+                        if (job) {
+                          loadedMatches.push({
+                            ...job,
+                            matchData: matchData
+                          });
+                        }
+                      });
+                    } catch (fetchJobsErr) {
+                      console.error("Failed to load real jobs corresponding to matches:", fetchJobsErr);
+                    }
                   }
-                  return {
-                    ...job,
-                    matchData: matchDataToUse
-                  };
-                });
+                  
+                  if (loadedMatches.length === 0) {
+                    // Graceful fallback to MOCK_JOBS to prevent empty dashboard
+                    loadedMatches = MOCK_JOBS.map(job => {
+                      let matchDataToUse = { ...job.matchData };
+                      const foundMatch = matchDocsList.find(m => m.jobId === job.id);
+                      if (foundMatch) {
+                        matchDataToUse = { ...matchDataToUse, ...foundMatch };
+                      }
+                      return {
+                        ...job,
+                        matchData: matchDataToUse
+                      };
+                    });
+                  } else {
+                    // Sort by score falling
+                    loadedMatches.sort((a, b) => (b.matchData?.score || 0) - (a.matchData?.score || 0));
+                  }
+                  
+                  setMatches(loadedMatches);
+                  setHasFetchedJobs(true);
+                  setView("dashboard");
+                } else {
+                  setView("preferences");
+                }
               } else {
-                // Sort by score falling
-                loadedMatches.sort((a, b) => (b.matchData?.score || 0) - (a.matchData?.score || 0));
+                setView("input");
               }
-              
-              setMatches(loadedMatches);
-              setHasFetchedJobs(true);
-              setView("dashboard");
-            } else {
-              setView("preferences");
+            } catch (err: any) {
+              console.error("Error loading user data from Firestore on mount/login:", err);
+            } finally {
+              setIsLoading(false);
+              setAuthLoading(false);
             }
           } else {
-            setView("input");
+            setAuthLoading(false);
+            setIsLoading(false);
           }
-        } catch (err: any) {
-          console.error("Error loading user data from Firestore on mount/login:", err);
-        } finally {
-          setIsLoading(false);
+        },
+        (error) => {
+          console.warn("Firebase onAuthStateChanged error (e.g. invalid API key):", error);
           setAuthLoading(false);
+          setIsLoading(false);
         }
-      } else {
-        setAuthLoading(false);
-        setIsLoading(false);
-      }
-    });
+      );
+    } catch (err) {
+      console.warn("Failed to subscribe to auth state:", err);
+      setAuthLoading(false);
+      setIsLoading(false);
+    }
 
     return () => unsubscribe();
   }, []);
@@ -3584,7 +4212,7 @@ export default function App() {
         setAuthLoading(false);
         setIsLoading(false);
       }
-    }, 12000); // 12 seconds is robust for nested iframe/sandbox environments
+    }, 5000); // 5 seconds safety timeout
     return () => clearTimeout(safetyTimer);
   }, [authLoading]);
 
@@ -3606,9 +4234,16 @@ export default function App() {
 
   const handleLogin = async () => {
     try {
-      await signInWithGoogle();
+      const loggedInUser = await signInWithGoogle();
+      if (loggedInUser) {
+        setUser(loggedInUser);
+        setView("input");
+      }
     } catch (e) {
-      console.error(e);
+      console.warn("Google login failed, activating Guest Candidate mode:", e);
+      const guestUser = signInAsGuest();
+      setUser(guestUser);
+      setView("input");
     }
   };
 
