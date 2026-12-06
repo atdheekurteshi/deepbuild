@@ -4240,11 +4240,19 @@ export default function App() {
         setUser(loggedInUser);
         setView("input");
       }
-    } catch (e) {
-      console.warn("Google login failed, activating Guest Candidate mode:", e);
-      const guestUser = signInAsGuest();
-      setUser(guestUser);
-      setView("input");
+    } catch (e: any) {
+      if (e?.code === "auth/popup-closed-by-user" || e?.code === "auth/cancelled-popup-request") {
+        return;
+      }
+      console.warn("Google login failed, continuing as a guest:", e);
+      try {
+        const guestUser = await signInAsGuest();
+        setUser(guestUser);
+        setView("input");
+      } catch (guestErr) {
+        console.error("Guest sign-in failed:", guestErr);
+        alert("We couldn't sign you in right now. Please try again in a moment.");
+      }
     }
   };
 
