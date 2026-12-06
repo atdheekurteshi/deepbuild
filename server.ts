@@ -16,6 +16,7 @@ import { fetchStructuredDataJobs } from "./server/jobSources/structuredData";
 import { deduplicateJobs } from "./server/jobSources/deduplicateJobs";
 import { normalizeJob } from "./server/jobSources/normalizeJob";
 import { scoreJobMatch } from "./server/jobSources/matchingEngine";
+import { requireAuth, AuthedRequest } from "./server/auth";
 
 import { getFirestore } from "firebase-admin/firestore";
 
@@ -106,6 +107,9 @@ async function startServer() {
 
   // Pre-seed sources
   getCompanySources().catch(console.error);
+
+  // Every API route requires a verified Firebase ID token (Google or guest).
+  app.use("/api", requireAuth(() => adminApp));
 
   // API Routes
   app.post("/api/parse-cv", async (req, res) => {
@@ -425,21 +429,23 @@ async function startServer() {
     }
   });
 
-  app.post("/api/fetch-live-jobs", async (req, res) => {
+  app.post("/api/fetch-live-jobs", async (req: AuthedRequest, res) => {
     const fetchId = Math.random().toString(36).substring(7);
     try {
-      const { profile, userId, force } = req.body;
+      // The user id always comes from the verified token, never from the body.
+      const userId = req.uid!;
+      const { profile, force } = req.body;
       if (!profile) return res.status(400).json({ error: "Profile required" });
 
       // 1. Get enabled sources from Firestore
       const allSources: any[] = await getCompanySources();
       const enabledSources = allSources.filter(s => s.enabled);
 
-      console.log(`[Fetch ${fetchId}] Starting search for user ${userId || 'guest'}. Force: ${force || false}`);
+      console.log(`[Fetch ${fetchId}] Starting search for user ${userId}. Force: ${force || false}`);
 
       // 1.5 Cache Check: If user has recent matches (last 15 mins), return them immediately
       // Don't skip if force is true
-      if (userId && userId !== "guest" && !force) {
+      if (!force) {
         const fifteenMinsAgo = new Date(Date.now() - 15 * 60 * 1000).toISOString();
         const recentMatches = await fb.collection("matches")
           .where("userId", "==", userId)
@@ -536,7 +542,7 @@ async function startServer() {
           ...job,
           matchData: {
             ...matchResult,
-            userId: userId || "guest",
+            userId,
             status: "new",
             curationStatus: (settings.autoPublishMatches || matchResult.score > 90) ? "approved" : "pending",
             createdAt: new Date().toISOString()
@@ -545,17 +551,15 @@ async function startServer() {
       }).sort((a, b) => b.matchData.score - a.matchData.score);
 
       // Persistence - Batch in chunks of 50
-      if (userId && userId !== "guest") {
-        console.log(`[Fetch ${fetchId}] Saving matches for ${userId}...`);
-        const batch = fb.batch();
-        for (const m of matches.slice(0, 20)) { // Limit initial persistence to keep response fast
-          const jobRef = fb.collection("jobs").doc(m.id);
-          batch.set(jobRef, { ...m, matchData: null }, { merge: true });
-          const matchRef = fb.collection("matches").doc(`${userId}_${m.id}`);
-          batch.set(matchRef, { ...m.matchData, jobId: m.id, userId }, { merge: true });
-        }
-        await batch.commit();
+      console.log(`[Fetch ${fetchId}] Saving matches for ${userId}...`);
+      const batch = fb.batch();
+      for (const m of matches.slice(0, 20)) { // Limit initial persistence to keep response fast
+        const jobRef = fb.collection("jobs").doc(m.id);
+        batch.set(jobRef, { ...m, matchData: null }, { merge: true });
+        const matchRef = fb.collection("matches").doc(`${userId}_${m.id}`);
+        batch.set(matchRef, { ...m.matchData, jobId: m.id, userId }, { merge: true });
       }
+      await batch.commit();
 
       res.json(matches);
     } catch (error: any) {

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { onAuthStateChanged, User } from "firebase/auth";
 import { auth, signInWithGoogle, signInAsGuest, db } from "./lib/firebase";
+import { apiFetch } from "./lib/api";
 import { UserProfile, JobPosting, JobMatch, SystemFeedback, CompanySource, AppSettings } from "./types";
 import { 
   Search, 
@@ -427,7 +428,7 @@ const CVInput = ({ onParse, onTextChange }: {
     setFileSuccess(null);
 
     try {
-      const res = await fetch("/api/parse-cv-file", {
+      const res = await apiFetch("/api/parse-cv-file", {
         method: "POST",
         headers: {
           "Content-Type": file.type || "application/octet-stream",
@@ -1367,7 +1368,7 @@ const TailoringModal = ({ profile, job, onClose }: { profile: UserProfile, job: 
     const controller = new AbortController();
     const fetchTailoring = async () => {
       try {
-        const res = await fetch("/api/generate-artifact", {
+        const res = await apiFetch("/api/generate-artifact", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ type: "cv_tailored", profile, job }),
@@ -2443,7 +2444,7 @@ const InterviewPrepModal = ({ profile, job, onClose }: { profile: UserProfile, j
     const controller = new AbortController();
     const fetchPrep = async () => {
       try {
-        const res = await fetch("/api/generate-artifact", {
+        const res = await apiFetch("/api/generate-artifact", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ type: "interview_prep", profile, job }),
@@ -2645,7 +2646,7 @@ const CoverLetterModal = ({ profile, job, onClose }: { profile: UserProfile, job
     const controller = new AbortController();
     const fetchCoverLetter = async () => {
       try {
-        const res = await fetch("/api/generate-artifact", {
+        const res = await apiFetch("/api/generate-artifact", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ type: "cover_letter", profile, job }),
@@ -2745,7 +2746,7 @@ const SalaryBenchmarkModal = ({ profile, job, onClose }: { profile: UserProfile,
     const controller = new AbortController();
     const fetchSalary = async () => {
       try {
-        const res = await fetch("/api/generate-artifact", {
+        const res = await apiFetch("/api/generate-artifact", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ type: "salary_benchmark", profile, job }),
@@ -2837,7 +2838,7 @@ const SkillGapRoadmapModal = ({ profile, job, onClose }: { profile: UserProfile,
     const controller = new AbortController();
     const fetchSkillGap = async () => {
       try {
-        const res = await fetch("/api/generate-artifact", {
+        const res = await apiFetch("/api/generate-artifact", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ type: "skill_gap", profile, job }),
@@ -2929,7 +2930,7 @@ const ColdOutreachModal = ({ profile, job, onClose }: { profile: UserProfile, jo
     const controller = new AbortController();
     const fetchOutreach = async () => {
       try {
-        const res = await fetch("/api/generate-artifact", {
+        const res = await apiFetch("/api/generate-artifact", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ type: "cold_outreach", profile, job }),
@@ -3024,7 +3025,7 @@ const VisaRelocationModal = ({ profile, job, onClose }: { profile: UserProfile, 
     const controller = new AbortController();
     const fetchVisa = async () => {
       try {
-        const res = await fetch("/api/generate-artifact", {
+        const res = await apiFetch("/api/generate-artifact", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ type: "visa_guide", profile, job }),
@@ -4417,7 +4418,7 @@ export default function App() {
       setParseError(null);
       
       console.log("Starting CV Parse request...");
-      const res = await fetch("/api/parse-cv", {
+      const res = await apiFetch("/api/parse-cv", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ cvText: text }),
@@ -4463,14 +4464,13 @@ export default function App() {
     try {
       setIsFetchingJobs(true);
       
-      const response = await fetch("/api/fetch-live-jobs", {
+      const response = await apiFetch("/api/fetch-live-jobs", {
         method: "POST",
         headers: {
           "Content-Type": "application/json"
         },
         body: JSON.stringify({
           profile,
-          userId: user.uid,
           force: true
         })
       });
