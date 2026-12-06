@@ -858,139 +858,6 @@ const CVInput = ({ onParse, onTextChange }: {
   );
 };
 
-const MOCK_JOBS: (JobPosting & { matchData: any })[] = [
-  {
-    id: "mock-1",
-    company: "Tech Austria",
-    title: "Senior Full Stack Engineer",
-    location: "Vienna, Austria",
-    remoteType: "hybrid",
-    salaryText: "€70,000 - €85,000",
-    description: "Build innovative solutions for the fintech sector.",
-    applyUrl: "https://www.example.com/apply-tech-austria",
-    datePosted: new Date().toISOString(),
-    source: "Company Website",
-    sourceType: "manual",
-    sourceTrustLevel: "high",
-    fetchedAt: new Date().toISOString(),
-    status: "active",
-    applyLinkQuality: "direct_company_apply",
-    matchData: {
-      score: 92,
-      explanation: "Your expertise in React and Node.js perfectly aligns with their core tech stack.",
-      reasons: ["Strong backend experience", "Experience with fintech preferred"],
-      risks: ["Requires German B2 proficiency"],
-      recommendedAction: "apply now",
-      status: "new",
-      createdAt: new Date().toISOString()
-    }
-  },
-  {
-    id: "mock-2",
-    company: "Green Solutions GmbH",
-    title: "Frontend Developer (React)",
-    location: "Linz, Austria",
-    remoteType: "remote",
-    salaryText: "€55,000 - €65,000",
-    description: "Develop user-centric interfaces for solar energy management platforms.",
-    applyUrl: "https://www.example.com/apply-green-solutions",
-    datePosted: new Date().toISOString(),
-    source: "LinkedIn",
-    sourceType: "manual",
-    sourceTrustLevel: "medium",
-    fetchedAt: new Date().toISOString(),
-    status: "active",
-    applyLinkQuality: "direct_company_apply",
-    matchData: {
-      score: 85,
-      explanation: "Great match for your frontend skills and preference for remote work.",
-      reasons: ["Strong React background", "Culture of sustainability"],
-      risks: ["Initial contract period"],
-      recommendedAction: "apply now",
-      status: "new",
-      createdAt: new Date().toISOString()
-    }
-  },
-  {
-    id: "mock-3",
-    company: "Global Logistics Corp",
-    title: "Technical Lead",
-    location: "Graz, Austria",
-    remoteType: "on-site",
-    salaryText: "€90,000+",
-    description: "Lead deep-tech infrastructure projects for global cargo networks.",
-    applyUrl: "https://www.example.com/apply-global-logistics",
-    datePosted: new Date().toISOString(),
-    source: "Indeed",
-    sourceType: "manual",
-    sourceTrustLevel: "medium",
-    fetchedAt: new Date().toISOString(),
-    status: "active",
-    applyLinkQuality: "company_job_page",
-    matchData: {
-      score: 78,
-      explanation: "High seniority match, though location might be a factor.",
-      reasons: ["Extensive leadership experience", "Strong system architecture skills"],
-      risks: ["On-site requirement in Graz"],
-      recommendedAction: "maybe apply",
-      status: "new",
-      createdAt: new Date().toISOString()
-    }
-  },
-  {
-    id: "mock-4",
-    company: "Alpine AI",
-    title: "Python Backend Developer",
-    location: "Innsbruck, Austria",
-    remoteType: "remote",
-    salaryText: "€60,000 - €75,000",
-    description: "Develop scalable microservices for AI-powered weather forecasting.",
-    applyUrl: "https://www.example.com/apply-alpine-ai",
-    datePosted: new Date().toISOString(),
-    source: "Manual",
-    sourceType: "manual",
-    sourceTrustLevel: "high",
-    fetchedAt: new Date().toISOString(),
-    status: "active",
-    applyLinkQuality: "direct_company_apply",
-    matchData: {
-      score: 88,
-      explanation: "Excellent match for your Python expertise and remote preference.",
-      reasons: ["Top-tier Python skills", "Passion for AI/ML domains"],
-      risks: ["Startup high-pressure environment"],
-      recommendedAction: "apply now",
-      status: "new",
-      createdAt: new Date().toISOString()
-    }
-  },
-  {
-    id: "mock-5",
-    company: "FinanzData",
-    title: "React Specialist",
-    location: "Vienna, Austria",
-    remoteType: "hybrid",
-    salaryText: "€50,000 - €60,000",
-    description: "Join a modern development team building secure banking dashboards.",
-    applyUrl: "https://www.example.com/apply-finanzdata",
-    datePosted: new Date().toISOString(),
-    source: "LinkedIn",
-    sourceType: "manual",
-    sourceTrustLevel: "medium",
-    fetchedAt: new Date().toISOString(),
-    status: "active",
-    applyLinkQuality: "direct_company_apply",
-    matchData: {
-      score: 95,
-      explanation: "Your React experience is exactly what they need for their new project.",
-      reasons: ["React mastery", "Banking experience is a plus"],
-      risks: ["Strict security protocols"],
-      recommendedAction: "apply now",
-      status: "new",
-      createdAt: new Date().toISOString()
-    }
-  }
-];
-
 const PreferencesForm = ({ profile, onSave, onFindJobs, setView }: { 
   profile: UserProfile; 
   onSave: (updatedProfile: UserProfile) => Promise<void>; 
@@ -4076,6 +3943,7 @@ export default function App() {
   const [parseError, setParseError] = useState<string | null>(null);
   const [isFetchingJobs, setIsFetchingJobs] = useState(false);
   const [hasFetchedJobs, setHasFetchedJobs] = useState(false);
+  const [matchesLoadError, setMatchesLoadError] = useState(false);
   
   const [isSavingProfile, setIsSavingProfile] = useState(false);
   const [isSavingPreferences, setIsSavingPreferences] = useState(false);
@@ -4147,26 +4015,12 @@ export default function App() {
                       });
                     } catch (fetchJobsErr) {
                       console.error("Failed to load real jobs corresponding to matches:", fetchJobsErr);
+                      setMatchesLoadError(true);
                     }
                   }
                   
-                  if (loadedMatches.length === 0) {
-                    // Graceful fallback to MOCK_JOBS to prevent empty dashboard
-                    loadedMatches = MOCK_JOBS.map(job => {
-                      let matchDataToUse = { ...job.matchData };
-                      const foundMatch = matchDocsList.find(m => m.jobId === job.id);
-                      if (foundMatch) {
-                        matchDataToUse = { ...matchDataToUse, ...foundMatch };
-                      }
-                      return {
-                        ...job,
-                        matchData: matchDataToUse
-                      };
-                    });
-                  } else {
-                    // Sort by score falling
-                    loadedMatches.sort((a, b) => (b.matchData?.score || 0) - (a.matchData?.score || 0));
-                  }
+                  // Never substitute sample jobs: an empty list shows the dashboard's empty state.
+                  loadedMatches.sort((a, b) => (b.matchData?.score || 0) - (a.matchData?.score || 0));
                   
                   setMatches(loadedMatches);
                   setHasFetchedJobs(true);
@@ -4266,6 +4120,7 @@ export default function App() {
       setLastParsedText(null);
       setParseError(null);
       setHasFetchedJobs(false);
+      setMatchesLoadError(false);
       setView("hero");
     } catch (e) {
       console.error("Logout error", e);
@@ -4500,6 +4355,7 @@ export default function App() {
       setProfile(updatedProfile);
 
       setMatches(realJobsAndMatches);
+      setMatchesLoadError(false);
       setHasFetchedJobs(true);
       setView("dashboard");
       
@@ -4717,6 +4573,14 @@ export default function App() {
               animate={{ opacity: 1 }}
               className="py-10"
             >
+              {matchesLoadError && (
+                <div role="alert" className="max-w-6xl mx-auto mb-6 px-6 py-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-sm flex items-center justify-between gap-4">
+                  <span>We couldn't load some of your saved matches. Refresh to try again.</span>
+                  <button onClick={handleRefreshMatches} disabled={isFetchingJobs} className="shrink-0 font-bold underline disabled:opacity-50">
+                    Refresh matches
+                  </button>
+                </div>
+              )}
               <Dashboard 
                 profile={profile} 
                 matches={matches} 
