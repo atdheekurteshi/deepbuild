@@ -1,0 +1,8 @@
+import {build} from 'esbuild';import {readFile} from 'node:fs/promises';
+// Execute the actual CVInput source through state/element doubles; not React DOM/browser.
+const doubles={name:'cv-transition',setup(b){
+ b.onLoad({filter:/\/src\/App\.tsx$/},async args=>{const src=await readFile(args.path,'utf8');return{loader:'tsx',contents:`import React,{useState,useEffect} from 'react';import {auth} from './lib/firebase';import {createCvOperationGuard,readCvReceipt} from './lib/cvOperation';import {cvText,cvFileKind,MAX_CV_TEXT} from './lib/cvIntake';import {cvRequestHeaders} from './lib/cvRequest';const motion={div:'div'};const FileText=()=>null,Shield=FileText,Loader2=FileText,Upload=FileText,CheckCircle=FileText,Sparkles=FileText,Info=FileText,AlertCircle=FileText,ChevronRight=FileText;`+src.slice(src.indexOf('export const CVInput'),src.indexOf('export const PreferencesForm'))};});
+ b.onLoad({filter:/\/src\/lib\/firebase\.ts$/},()=>({loader:'js',contents:`export const auth={currentUser:{uid:'fixture',getIdToken:async()=>'fixture-token'}};`}));
+ b.onResolve({filter:/^react$/},()=>({path:'react',namespace:'cv-hooks'}));b.onLoad({filter:/.*/,namespace:'cv-hooks'},()=>({loader:'js',contents:`export const useState=v=>globalThis.__cvHooks.state(v);export const useRef=v=>globalThis.__cvHooks.ref(v);export const useEffect=(f,d)=>globalThis.__cvHooks.effect(f,d);export default {useRef,createElement:(type,props,...children)=>({type,props:{...props,children}})};`}));
+}};
+await build({entryPoints:['tests/cv-transition.test.tsx'],bundle:true,platform:'node',format:'esm',outfile:'.test-build/cv-transition.test.mjs',plugins:[doubles],jsx:'transform',tsconfigRaw:{compilerOptions:{jsx:'react'}}});
