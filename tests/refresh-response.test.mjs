@@ -32,6 +32,8 @@ test('localhost HTTP failure and recovery do not expose raw server errors',{time
 test('production validates response before saving profile and replacing matches',()=>{
   const source=readFileSync(new URL('../src/App.tsx',import.meta.url),'utf8');
   const handler=source.slice(source.indexOf('const handleFetchJobs ='),source.indexOf('const handleApplyPreferences ='));
-  assert.ok(handler.indexOf('await readJobRefresh(response,')<handler.indexOf('await setDoc('));
+  const read=handler.indexOf('await readJobRefresh(response,'),save=handler.indexOf('await setDoc(');
+  assert.ok(read>=0);
+  assert.ok(save===-1||read<save);
   assert.ok(handler.indexOf('await readJobRefresh(response,')<handler.indexOf('setMatches(realJobsAndMatches)'));
 });
