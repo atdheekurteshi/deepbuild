@@ -3,9 +3,11 @@ import crypto from "crypto";
 
 export function normalizeJob(raw: any, source: string, sourceType: string): JobPosting {
   // Use a stable hash of the applyUrl if no externalId is provided to avoid duplicate entries with different IDs
-  const idHash = raw.id 
-    ? `${source}_${raw.id}` 
-    : crypto.createHash('md5').update(raw.applyUrl || raw.title + raw.company).digest('hex');
+  // Ids become Firestore document ids, so one that contains a URL or a slash is hashed as well.
+  const sourceId = raw.id ? `${source}_${raw.id}` : "";
+  const idHash = /^[a-zA-Z0-9_-]{1,80}$/.test(sourceId)
+    ? sourceId
+    : crypto.createHash('md5').update(sourceId || raw.applyUrl || raw.title + raw.company).digest('hex');
 
   return {
     id: idHash,

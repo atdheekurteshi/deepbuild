@@ -2,6 +2,7 @@ import React, { useState, useEffect } from "react";
 import { onAuthStateChanged, User } from "firebase/auth";
 import { auth, signInWithGoogle, signInAsGuest, db } from "./lib/firebase";
 import { apiFetch } from "./lib/api";
+import { AddJobByUrl } from "./components/AddJobByUrl";
 import { UserProfile, JobPosting, JobMatch, SystemFeedback, CompanySource, AppSettings } from "./types";
 import { 
   Search, 
@@ -101,7 +102,7 @@ function handleFirestoreError(error: unknown, operationType: OperationType, path
 
 // Analytics utility
 const trackEvent = async (userId: string, type: string, metadata: any = {}) => {
-  console.log("Track Event (Disabled):", type, metadata);
+  // Disabled until analytics consent and storage are in place.
   /*
   try {
     await addDoc(collection(db, "analytics"), {
@@ -3194,7 +3195,7 @@ const JobCard: React.FC<JobCardProps> = ({ profile, job, onUpdateStatus, onUpdat
                   <span className="text-sm font-bold text-indigo-600">{job.company}</span>
                   <span className="text-gray-300">•</span>
                   <span className="text-xs text-gray-400">{job.location}</span>
-                  {job.remoteType && (
+                  {job.remoteType && job.remoteType !== 'unknown' && (
                     <span className="px-2 py-0.5 bg-gray-100 text-gray-500 rounded-lg text-[10px] font-bold uppercase tracking-wider">
                       {job.remoteType}
                     </span>
@@ -3210,7 +3211,7 @@ const JobCard: React.FC<JobCardProps> = ({ profile, job, onUpdateStatus, onUpdat
                   <div className="flex items-center space-x-1 ml-2">
                     <div className={`w-1.5 h-1.5 rounded-full ${job.sourceTrustLevel === 'high' ? 'bg-emerald-400' : 'bg-amber-400'}`} />
                     <span className="text-[9px] font-black uppercase text-gray-400 tracking-tighter">
-                      Verified {job.source === 'lever' || job.source === 'greenhouse' ? 'ATS' : 'Source'} 
+                      {job.sourceType === 'manual' ? 'Added by you' : `Verified ${job.source === 'lever' || job.source === 'greenhouse' ? 'ATS' : 'Source'}`}
                       {job.applyLinkQuality && <span className="ml-1 text-indigo-300">({job.applyLinkQuality.replace(/_/g, ' ')})</span>}
                     </span>
                   </div>
@@ -3300,8 +3301,8 @@ const JobCard: React.FC<JobCardProps> = ({ profile, job, onUpdateStatus, onUpdat
             <MarkAppliedModal 
               onClose={() => setShowMarkAppliedModal(false)}
               onConfirm={(data) => {
-                onUpdateStatus(job.id, 'applied');
-                onUpdateDetails(job.id, data);
+                // One write: two in a row would let the second restore the old status.
+                onUpdateDetails(job.id, { ...data, status: 'applied' });
                 setShowMarkAppliedModal(false);
               }}
             />
@@ -3602,6 +3603,7 @@ const Dashboard = ({
   onRefresh, 
   onUpdateStatus, 
   onUpdateDetails,
+  onJobAdded,
   unsavedChanges = [],
   onSyncToCloud,
   isSyncing = false
@@ -3612,6 +3614,7 @@ const Dashboard = ({
   onRefresh: () => void;
   onUpdateStatus: (jobId: string, status: JobMatch['status']) => void;
   onUpdateDetails: (jobId: string, details: any) => void;
+  onJobAdded: (job: JobPosting & { matchData: any }) => void;
   unsavedChanges?: string[];
   onSyncToCloud?: () => void;
   isSyncing?: boolean;
@@ -3876,6 +3879,7 @@ const Dashboard = ({
         <div className="lg:col-span-3">
           {activeTab === 'search' ? (
             <>
+              <AddJobByUrl profile={profile} onAdded={onJobAdded} />
               <div className="flex items-center justify-between mb-6">
                 <h2 className="text-2xl font-bold text-gray-900 tracking-tight">Active Matches</h2>
                 <div className="text-sm font-medium text-gray-500">
@@ -3956,7 +3960,6 @@ export default function App() {
       unsubscribe = onAuthStateChanged(
         auth, 
         async (u) => {
-          console.log("Auth State Changed: ", u?.uid || "Logged Out");
           setUser(u);
           
           if (u) {
@@ -3978,7 +3981,7 @@ export default function App() {
                 setHasParsedCv(true);
                 
                 if (profileData.hasFetchedJobs) {
-                  const q = query(collection(db, "matches"), where("userId", "==", u.uid), limit(40));
+                  const q = query(collection(db, "matches"), where("userId", "==", u.uid), limit(200));
                   const matchesSnap = await withTimeout(getDocs(q), 6000, "Fetch matched jobs");
                   
                   const matchDocsList: any[] = [];
@@ -4075,12 +4078,10 @@ export default function App() {
     if (!authLoading) {
       if (user) {
         if (view === "hero") {
-          console.log("Navigating to input because user is logged in");
           setView("input");
         }
       } else {
         if (view !== "hero") {
-          console.log("Navigating to hero because user is logged out");
           setView("hero");
         }
       }
@@ -4107,6 +4108,16 @@ export default function App() {
         console.error("Guest sign-in failed:", guestErr);
         alert("We couldn't sign you in right now. Please try again in a moment.");
       }
+    }
+  };
+
+  const handleGuestLogin = async () => {
+    try {
+      setUser(await signInAsGuest());
+      setView("input");
+    } catch (err) {
+      console.error("Guest sign-in failed:", err);
+      alert("We couldn't sign you in right now. Please try again in a moment.");
     }
   };
 
@@ -4225,6 +4236,8 @@ export default function App() {
       const existingMatchData = matchItem?.matchData || {};
       const docRef = doc(db, "matches", `${user.uid}_${jobId}`);
       
+      // Firestore rejects undefined values, which optional form fields can leave behind.
+      details = Object.fromEntries(Object.entries(details).filter(([, value]) => value !== undefined));
       const writeData = {
         ...existingMatchData,
         userId: user.uid,
@@ -4259,20 +4272,16 @@ export default function App() {
 
   const handleParseCV = async (text: string, privacy: UserProfile['privacySettings']) => {
     if (isParsingCv) {
-      console.log("Parse CV Guard: Already parsing");
       return;
     }
     if (hasParsedCv && text === lastParsedText) {
-      console.log("Parse CV Guard: Already parsed this text");
       setView("preferences");
       return;
     }
     if (!user) {
-      console.log("Parse CV Guard: No user");
       return;
     }
     if (!text.trim()) {
-      console.log("Parse CV Guard: Empty text");
       return;
     }
 
@@ -4280,7 +4289,6 @@ export default function App() {
       setIsParsingCv(true);
       setParseError(null);
       
-      console.log("Starting CV Parse request...");
       const res = await apiFetch("/api/parse-cv", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -4389,6 +4397,10 @@ export default function App() {
     saveApplicationNotes(jobId, details);
   };
 
+  const handleJobAdded = (job: JobPosting & { matchData: any }) => {
+    setMatches(prev => [job, ...prev.filter(m => m.id !== job.id)]);
+  };
+
   const handleSyncToCloud = async () => {
     // Kept as compatibility helper, no-op since saves are immediate
   };
@@ -4426,11 +4438,7 @@ export default function App() {
     if (!confirm("Delete all generated job matches?")) return;
     if (user) {
       try {
-        const q = query(
-          collection(db, "matches"), 
-          where("userId", "==", user.uid),
-          where("curationStatus", "==", "approved")
-        );
+        const q = query(collection(db, "matches"), where("userId", "==", user.uid));
         const snap = await getDocs(q);
         const batch: any[] = [];
         snap.forEach(d => batch.push(deleteDoc(doc(db, "matches", d.id))));
@@ -4506,20 +4514,31 @@ export default function App() {
 
           {view === "hero" && (
             <motion.div key="hero" exit={{ opacity: 0, y: -20 }}>
-              <Hero onStart={() => setView(user ? "input" : "hero")} />
+              <Hero onStart={() => user
+                ? setView("input")
+                : document.getElementById("sign-in")?.scrollIntoView({ behavior: "smooth", block: "center" })} />
               {!user && (
-                <div className="max-w-2xl mx-auto px-6 -mt-10">
+                <div id="sign-in" className="max-w-2xl mx-auto px-6 -mt-10">
                   <div className="p-8 bg-indigo-900 text-white rounded-[2.5rem] shadow-2xl flex flex-col md:flex-row items-center justify-between gap-6">
                     <div>
                       <h3 className="text-xl font-bold mb-2">Ready to find your next role?</h3>
                       <p className="text-indigo-200 text-sm">Sign in to unlock personalized AI matching for Austria.</p>
                     </div>
-                    <button 
-                      onClick={handleLogin}
-                      className="whitespace-nowrap bg-white text-indigo-900 px-8 py-4 rounded-2xl font-bold hover:bg-indigo-50 transition-colors shadow-lg active:scale-95"
-                    >
-                      Login with Google
-                    </button>
+                    <div className="flex flex-col items-center gap-3">
+                      <button 
+                        onClick={handleLogin}
+                        className="whitespace-nowrap bg-white text-indigo-900 px-8 py-4 rounded-2xl font-bold hover:bg-indigo-50 transition-colors shadow-lg active:scale-95"
+                      >
+                        Login with Google
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleGuestLogin}
+                        className="min-h-[44px] px-4 text-sm font-bold text-white underline underline-offset-4 hover:text-indigo-200"
+                      >
+                        Try it as a guest
+                      </button>
+                    </div>
                   </div>
                 </div>
               )}
@@ -4588,6 +4607,7 @@ export default function App() {
                 onRefresh={handleRefreshMatches}
                 onUpdateStatus={handleUpdateStatus} 
                 onUpdateDetails={handleUpdateDetails} 
+                onJobAdded={handleJobAdded}
                 unsavedChanges={unsavedChanges}
                 onSyncToCloud={handleSyncToCloud}
                 isSyncing={isSyncing}

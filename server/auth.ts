@@ -1,5 +1,5 @@
 import type { Request, Response, NextFunction } from "express";
-import type { app as adminAppNs } from "firebase-admin";
+import type { App } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 
 export interface AuthedRequest extends Request {
@@ -13,7 +13,7 @@ export interface AuthedRequest extends Request {
  * (and `req.isAnonymous` for guest sessions) so handlers never have to
  * trust a user id sent in the request body.
  */
-export function requireAuth(getApp: () => adminAppNs.App | undefined) {
+export function requireAuth(getApp: () => App | undefined) {
   return async (req: AuthedRequest, res: Response, next: NextFunction) => {
     const header = req.headers.authorization || "";
     const match = header.match(/^Bearer (.+)$/i);

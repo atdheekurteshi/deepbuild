@@ -10,6 +10,12 @@ function extractMaxSalary(salaryStr: string): number | null {
   return Math.max(...nums);
 }
 
+/** Several different German function words mean German text; single ones also occur in English ("die", "MIT"). */
+function isWrittenInGerman(text: string): boolean {
+  const words = new Set(text.toLowerCase().match(/[a-zäöüß]+/g) || []);
+  return ["der", "die", "das", "und", "ist", "ich", "wir", "mit", "für", "von"].filter(w => words.has(w)).length >= 3;
+}
+
 export function scoreJobMatch(profile: UserProfile, job: JobPosting): JobMatch {
   const reasons: string[] = [];
   const risks: string[] = [];
@@ -90,7 +96,7 @@ export function scoreJobMatch(profile: UserProfile, job: JobPosting): JobMatch {
 
   // Rule 5: Required Language Missing
   const requiresGerman = /deutsch|german/i.test(job.title + " " + job.description) ||
-                         /der|die|das|und|ist|ich|wir|mit|für|von/i.test(job.description || "");
+                         isWrittenInGerman(job.description || "");
   const candidateSpeaksGerman = (profile.languages || []).some(l => /german|deutsch/i.test(l));
   if (requiresGerman && !candidateSpeaksGerman) {
     return {
@@ -158,7 +164,8 @@ export function scoreJobMatch(profile: UserProfile, job: JobPosting): JobMatch {
   // Rule 8: Must-have skill missing from job title
   const titleSkills = ["react", "vue", "angular", "node", "python", "java", "rust", "go", "golang", "c#", "c++", "ruby", "rails", "php", "typescript", "javascript", "swift", "kotlin", "ios", "android", "aws", "kubernetes", "docker"];
   const missingMustHaveSkill = titleSkills.find(s => 
-    new RegExp(`\\b${s}\\b`, 'i').test(job.title) && 
+    // Not \b: "c++" and "c#" end in symbols, which would crash the pattern or never match.
+    new RegExp(`(?<![\\w])${s.replace(/\+/g, "\\+")}(?![\\w+#])`, 'i').test(job.title) &&
     !(profile.skills || []).some(ps => ps.toLowerCase().includes(s))
   );
   if (missingMustHaveSkill) {
@@ -228,7 +235,9 @@ export function scoreJobMatch(profile: UserProfile, job: JobPosting): JobMatch {
     reasons.push("Matches work mode availability setup");
   } else {
     locationWeight = 3;
-    risks.push(`Workplace setup (${job.remoteType}) might require on-site presence`);
+    risks.push(!job.remoteType || job.remoteType === "unknown"
+      ? "The page doesn't say whether remote work is possible"
+      : `Workplace setup (${job.remoteType}) might require on-site presence`);
   }
 
   // Language Weight (10%)
