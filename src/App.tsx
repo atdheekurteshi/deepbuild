@@ -1,6 +1,24 @@
+import {commitPrivacySave,PRIVACY_SAVE_ERROR} from './lib/privacySave';
+import {cvRequestHeaders} from "./lib/cvRequest";
+import {CopyTextButton} from "./components/CopyTextButton";
+import {readArtifact} from "./lib/readArtifact";
+import {useArtifact} from "./lib/useArtifact";
+import {ArtifactRecovery} from "./components/ArtifactRecovery";
+import {loadAccountSnapshot,requireServerSnapshot,LegacyProfileError,ACCOUNT_RESTORE_ERROR} from "./lib/restoreAccount";
+import {createProfilePersistence,PROFILE_RECOVERY} from "./lib/profilePersistence";
+import {createCvOperationGuard,readCvReceipt,type CvOperation} from "./lib/cvOperation";
+import {commitPreferenceEdit,createProfileWriteGuard,PREFERENCE_REFRESH_NOTICE} from './lib/preferenceEdits';
+import {commitApplicationEdit,applicationBaseline} from './lib/applicationEdits';
+import {useConfirmedSave} from './lib/useConfirmedSave';
+import {refreshRequest} from './lib/refreshRequest';
+import { SourceHealthNotice } from "./components/SourceHealthNotice";
+import {loadSavedPages,SAVED_HISTORY_LIMIT_ERROR} from "./lib/savedPages";
+import {cvText,cvFileKind,parsedCv,MAX_CV_TEXT} from "./lib/cvIntake";
+import { readJobRefresh } from "./lib/readJobRefresh";
 import React, { useState, useEffect } from "react";
 import { onAuthStateChanged, User } from "firebase/auth";
-import { auth, signInWithGoogle, signInAsGuest, db } from "./lib/firebase";
+import {createLoginAttempt} from "./lib/loginAttempt";
+import { auth, signInWithGoogle, db } from "./lib/firebase";
 import { UserProfile, JobPosting, JobMatch, SystemFeedback, CompanySource, AppSettings } from "./types";
 import { 
   Search, 
@@ -62,16 +80,20 @@ import {
   collection, 
   query, 
   where, 
-  getDocs, 
+  getDocs,
+  getDocsFromServer, 
   doc, 
-  getDoc, 
+  getDoc,
+  getDocFromServer, 
   setDoc,
   addDoc,
   updateDoc, 
   deleteDoc,
   orderBy,
   limit,
-  documentId
+  documentId,
+  startAfter,
+  runTransaction,
 } from "firebase/firestore";
 
 enum OperationType {
@@ -248,14 +270,27 @@ const BetaFeedbackModal = ({ userId, onClose }: { userId: string, onClose: () =>
   );
 };
 
+// Optional requests use the same captured identity/consent checks as refresh.
+async function profileArtifactFetch(init:RequestInit){
+  const body=JSON.parse(String(init.body||'{}')),session=auth.currentUser;
+  if(!session)throw Error('Sign in before using optional AI tools.');
+  const uid=session.uid,request=await refreshRequest(session,body.profile,()=>auth.currentUser?.uid===uid);
+  if(init.signal?.aborted)throw new DOMException('Cancelled','AbortError');
+  const response=await fetch('/api/generate-artifact',{...init,headers:{...(init.headers as any),...(request.headers as any)},body:JSON.stringify({...body,userId:uid})});
+  if(!response.ok)throw Error(response.status===403?'Review processing consent in privacy settings before using AI tools.':'Optional AI request was not confirmed. Your saved data is unchanged.');
+  const value=await readArtifact(body.type,response,init.signal||undefined);
+  return new Response(JSON.stringify(value),{status:200,headers:{'Content-Type':'application/json'}});
+}
+
 // Components
-const Header = ({ user, isAdmin, currentView, setView, onLogin, onLogout }: { 
+const Header = ({ user, isAdmin, currentView, setView, onLogin, onLogout, loginBusy }:  { 
   user: User | null; 
   isAdmin: boolean;
   currentView: string;
   setView: (v: any) => void;
   onLogin: () => void; 
-  onLogout: () => void 
+  onLogout: () => void;
+  loginBusy:boolean;
 }) => (
   <header className="flex items-center justify-between px-4 sm:px-6 py-4 border-b border-gray-100 bg-white/90 backdrop-blur-md sticky top-0 z-50 transition-all">
     <div 
@@ -324,9 +359,11 @@ const Header = ({ user, isAdmin, currentView, setView, onLogin, onLogout }: {
         <button 
           type="button"
           onClick={onLogin}
+          disabled={loginBusy}
+          aria-busy={loginBusy}
           className="bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white px-6 py-2.5 rounded-full font-bold text-sm min-h-[48px] transition-all shadow-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 flex items-center justify-center"
         >
-          Login
+          {loginBusy?"Signing in...":"Login"}
         </button>
       )}
     </div>
@@ -402,8 +439,9 @@ const Hero = ({ onStart }: { onStart: () => void }) => (
   </section>
 );
 
-const CVInput = ({ onParse, onTextChange }: { 
-  onParse: (text: string, privacy: UserProfile['privacySettings']) => Promise<void>;
+export const CVInput = ({ onParse, onTextChange,parseBlocked=false }: {
+  parseBlocked?:boolean;
+  onParse: (text: string, privacy: UserProfile['privacySettings'],operation:CvOperation) => Promise<void>;
   onTextChange: () => void;
 }) => {
   const [text, setText] = useState("");
@@ -420,50 +458,29 @@ const CVInput = ({ onParse, onTextChange }: {
   const [fileSuccess, setFileSuccess] = useState<string | null>(null);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
 
-  const handleFileUpload = async (file: File) => {
-    if (!file) return;
-    setError(null);
-    setIsFileLoading(true);
-    setFileSuccess(null);
-
-    try {
-      const res = await fetch("/api/parse-cv-file", {
-        method: "POST",
-        headers: {
-          "Content-Type": file.type || "application/octet-stream",
-          "X-File-Name": encodeURIComponent(file.name),
-        },
-        body: file,
-      });
-
-      if (!res.ok) {
-        const errJson = await res.json().catch(() => ({}));
-        throw new Error(errJson.error || `Parsing failed (status ${res.status})`);
-      }
-
-      const data = await res.json();
-      if (!data.text) {
-        throw new Error("No text content could be extracted from the file.");
-      }
-
-      setText(data.text);
-      setFileSuccess(`Successfully loaded text from "${file.name}"!`);
-      
-      // Auto-agree to processing since they uploaded their file explicitly
-      setConsent(prev => ({ ...prev, processing: true }));
-
-    } catch (err: any) {
-      console.error("Resume file uploading extract error:", err);
-      setError(err.message || "Failed to parse file. Make sure it is not password-protected and is a valid PDF, DOCX, or TXT file.");
-    } finally {
-      setIsFileLoading(false);
-    }
+  const cvGuard=React.useRef(createCvOperationGuard());
+  useEffect(()=>()=>cvGuard.current.cancel(),[]);
+  const cancelCv=()=>{cvGuard.current.cancel();setIsFileLoading(false);setIsLoading(false);setFileSuccess(null);setError('CV processing cancelled. Your text is kept. Already transmitted data or a save in progress cannot be recalled; reload your saved profile before retrying an uncertain save.');};
+  const handleFileUpload = async (file:File) => {
+    if(!file||cvGuard.current.pending())return;
+    if(!consent.processing){setError('Please agree to CV processing before uploading.');return;}
+    try{cvFileKind(file.name,file.type,file.size);}catch(error){setError((error as Error).message);return;}
+    const operation=cvGuard.current.begin();if(!operation)return;
+    setError(null);setIsFileLoading(true);setFileSuccess(null);
+    try{
+      const session=auth.currentUser;const headers=await cvRequestHeaders(session,operation,()=>auth.currentUser?.uid===session?.uid);
+      const data=await readCvReceipt('/api/parse-cv-file',{method:'POST',headers:{...headers,'Content-Type':file.type||'application/octet-stream','X-File-Name':encodeURIComponent(file.name),'X-CV-Processing-Consent':'true'},body:file},operation);
+      if(auth.currentUser?.uid!==session?.uid)throw Error('Account changed. Reload your own CV before retrying.');
+      const extracted=cvText(data?.text);operation.check();setText(extracted);onTextChange();setFileSuccess(`Successfully loaded text from "${file.name}"!`);
+    }catch(error){if(operation.current())setError(error instanceof Error?error.message:'File extraction was not confirmed. Your text is kept.');}
+    finally{if(operation.current())setIsFileLoading(false);operation.finish();}
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files[0]) {
-      handleFileUpload(e.target.files[0]);
-    }
+    const file=e.target.files?.[0];
+    // Capture before resetting so the same file can be chosen after failure/cancel.
+    e.target.value='';
+    if(file)void handleFileUpload(file);
   };
 
   const handleDrag = (e: React.DragEvent) => {
@@ -620,12 +637,14 @@ const CVInput = ({ onParse, onTextChange }: {
   const { score, tips } = getResumeAnalysis(text);
 
   const handleSubmit = async () => {
-    if (!text.trim()) return;
+    if (parseBlocked || cvGuard.current.pending()) return;
+    try{cvText(text);}catch(error){setError((error as Error).message);return;}
     if (!consent.processing) {
       setError("Please agree to the processing of your CV data.");
       return;
     }
 
+    const operation=cvGuard.current.begin();if(!operation)return;
     try {
       setError(null);
       setIsLoading(true);
@@ -635,11 +654,11 @@ const CVInput = ({ onParse, onTextChange }: {
         dataRetentionDays: consent.retention ? 365 : 30,
         gdprAcceptedAt: new Date().toISOString(),
         supportAccessGranted: false
-      });
+      },operation);
     } catch (err: any) {
-      setError(err.message || "An error occurred while parsing your CV.");
+      if(operation.current())setError(err.message || "CV processing was not confirmed. Your text is kept.");
     } finally {
-      setIsLoading(false);
+      if(operation.current())setIsLoading(false);operation.finish();
     }
   };
 
@@ -667,7 +686,6 @@ const CVInput = ({ onParse, onTextChange }: {
         onDragOver={handleDrag}
         onDragLeave={handleDrag}
         onDrop={handleDrop}
-        onClick={() => fileInputRef.current?.click()}
         className={`mb-6 p-8 border-2 border-dashed rounded-2xl flex flex-col items-center justify-center text-gray-500 group transition-all cursor-pointer ${
           dragActive 
             ? "border-indigo-500 bg-indigo-50/50" 
@@ -676,7 +694,7 @@ const CVInput = ({ onParse, onTextChange }: {
       >
         {isFileLoading ? (
           <div className="flex flex-col items-center">
-            <Loader2 className="animate-spin text-indigo-600 mb-2" size={32} />
+            <div aria-hidden="true" className="h-8 w-48 rounded-lg bg-indigo-100 animate-pulse mb-2" />
             <p className="text-sm font-medium text-indigo-600">Extracting text from resume file...</p>
             <p className="text-[10px] text-gray-400">This might take a few seconds</p>
           </div>
@@ -686,37 +704,46 @@ const CVInput = ({ onParse, onTextChange }: {
             <p className="text-sm font-medium text-gray-700">
               Drag and drop your <span className="font-semibold text-indigo-600">PDF, DOCX, or TXT</span> here
             </p>
-            <p className="text-xs text-gray-400 mt-1">or click to browse your files</p>
+            <button type="button" disabled={isLoading||isFileLoading||!consent.processing} onClick={()=>fileInputRef.current?.click()} className="min-h-[44px] px-4 py-3 mt-2 rounded-xl border border-indigo-200 text-indigo-700 disabled:opacity-50">Choose CV file</button>
+            <p className="text-xs text-gray-500 mt-1">Agree to processing below, then choose a file. Existing text stays if loading fails.</p>
           </div>
         )}
       </div>
       <input 
         type="file" 
-        ref={fileInputRef} 
+        ref={fileInputRef}
+        disabled={isLoading || isFileLoading}
+        aria-label="Choose CV file"
         className="hidden" 
-        accept=".pdf,.docx,.txt" 
+        accept=".pdf,.docx,.txt,.md"
         onChange={handleFileChange} 
         onClick={(e) => e.stopPropagation()}
       />
 
       {fileSuccess && (
-        <div className="mb-6 p-3 bg-emerald-50 border border-emerald-100 rounded-xl text-emerald-800 text-xs flex items-center space-x-2 animate-fadeIn">
+        <div role="status" className="mb-6 p-3 bg-emerald-50 border border-emerald-100 rounded-xl text-emerald-800 text-xs flex items-center space-x-2 animate-fadeIn">
           <CheckCircle size={14} className="text-emerald-500 shrink-0" />
           <span>{fileSuccess}</span>
         </div>
       )}
 
+      {(isFileLoading||isLoading)&&<div><p role="status">Waiting for CV processing confirmation...</p><button type="button" onClick={cancelCv} className="underline px-4 py-3">Cancel CV processing</button></div>}
       <textarea
+        aria-label="CV text"
         value={text}
         onChange={(e) => {
+          cvGuard.current.cancel();setIsFileLoading(false);setFileSuccess(null);
           setText(e.target.value);
           if (error) setError(null);
           onTextChange();
         }}
         className="w-full h-64 p-5 border border-gray-200 rounded-2xl focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none transition-all font-sans text-sm resize-none mb-6"
+        maxLength={MAX_CV_TEXT}
+        disabled={isLoading}
         placeholder="Paste CV text here..."
       />
 
+      <p className="text-xs text-gray-500 mb-3">Tips below use simple text patterns, not a recruiter assessment or a prediction of job success.</p>
       {/* Quick Resume Tips Block */}
       <div className="mb-6 bg-slate-50/70 p-6 rounded-[2rem] border border-slate-100 space-y-4">
         <div className="flex items-center justify-between">
@@ -728,9 +755,9 @@ const CVInput = ({ onParse, onTextChange }: {
           </div>
           {text.trim() && (
             <div className="text-xs font-semibold text-slate-600 bg-white px-3 py-1 rounded-full border border-slate-100 shadow-sm flex items-center space-x-1.5">
-              <span>Resume Strength:</span>
+              <span>Local formatting checklist:</span>
               <span className={`font-black ${score >= 80 ? 'text-emerald-600' : score >= 50 ? 'text-amber-500' : 'text-slate-600'}`}>
-                {score}%
+                {score} / 100 heuristic points
               </span>
             </div>
           )}
@@ -740,7 +767,7 @@ const CVInput = ({ onParse, onTextChange }: {
           <div className="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden">
             <motion.div
               initial={{ width: 0 }}
-              animate={{ width: `${score}%` }}
+              animate={{ width: `${score} / 100 heuristic points` }}
               className={`h-full transition-all ${score >= 80 ? 'bg-emerald-500' : score >= 50 ? 'bg-amber-400' : 'bg-indigo-500'}`}
               transition={{ duration: 0.4 }}
             />
@@ -778,7 +805,7 @@ const CVInput = ({ onParse, onTextChange }: {
       </div>
 
       {error && (
-        <div className="mb-6 p-4 bg-red-50 border border-red-100 text-red-600 text-sm rounded-2xl flex items-center space-x-2">
+        <div role="alert" className="mb-6 p-4 bg-red-50 border border-red-100 text-red-600 text-sm rounded-2xl flex items-center space-x-2">
           <AlertCircle size={16} />
           <span>{error}</span>
         </div>
@@ -793,18 +820,19 @@ const CVInput = ({ onParse, onTextChange }: {
               type="checkbox" 
               id="gdpr-consent" 
               checked={consent.processing}
-              onChange={(e) => setConsent({...consent, processing: e.target.checked})}
+              onChange={(e) => {if(!e.target.checked){if(cvGuard.current.pending())cancelCv();setFileSuccess(null);}setConsent({...consent, processing: e.target.checked});}}
               className="mt-1 w-5 h-5 text-indigo-600 border-gray-300 rounded focus:ring-indigo-500 cursor-pointer"
             />
             <label htmlFor="gdpr-consent" className="text-xs text-gray-600 leading-relaxed cursor-pointer">
-              I agree that my CV will be processed to extract profile data and generate job matches. <strong>We do not use your CV for model training.</strong> (Required)
+              I agree that my CV will be processed to extract profile data and generate job matches. (Required)
             </label>
           </div>
 
           <div className="flex items-start space-x-3">
             <input 
               type="checkbox" 
-              id="alerts-consent" 
+              id="alerts-consent"
+              disabled={isLoading || isFileLoading} 
               checked={consent.alerts}
               onChange={(e) => setConsent({...consent, alerts: e.target.checked})}
               className="mt-1 w-5 h-5 text-indigo-600 border-gray-300 rounded focus:ring-indigo-500 cursor-pointer"
@@ -817,13 +845,14 @@ const CVInput = ({ onParse, onTextChange }: {
           <div className="flex items-start space-x-3">
             <input 
               type="checkbox" 
-              id="retention-consent" 
+              id="retention-consent"
+              disabled={isLoading || isFileLoading} 
               checked={consent.retention}
               onChange={(e) => setConsent({...consent, retention: e.target.checked})}
               className="mt-1 w-5 h-5 text-indigo-600 border-gray-300 rounded focus:ring-indigo-500 cursor-pointer"
             />
             <label htmlFor="retention-consent" className="text-xs text-gray-600 leading-relaxed cursor-pointer">
-              Keep my data for 1 year to improve future matches. If unchecked, your data is auto-deleted after 30 days. (Optional)
+              Keep my data for 1 year to improve future matches. If unchecked, request a 30-day retention preference. Automatic deletion still requires operational verification. (Optional)
             </label>
           </div>
         </div>
@@ -838,12 +867,12 @@ const CVInput = ({ onParse, onTextChange }: {
       <button 
         type="button"
         onClick={handleSubmit}
-        disabled={isLoading || !text.trim()}
+        disabled={parseBlocked || isLoading || isFileLoading || !text.trim() || !consent.processing}
         className="w-full bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white py-4 rounded-2xl font-bold transition-all flex items-center justify-center space-x-2 active:scale-[0.98] shadow-lg shadow-indigo-100"
       >
         {isLoading ? (
           <>
-            <Loader2 className="animate-spin" size={20} />
+            <span aria-hidden="true" className="w-5 h-5 rounded bg-indigo-200 animate-pulse" />
             <span>Parsing CV...</span>
           </>
         ) : (
@@ -857,140 +886,7 @@ const CVInput = ({ onParse, onTextChange }: {
   );
 };
 
-const MOCK_JOBS: (JobPosting & { matchData: any })[] = [
-  {
-    id: "mock-1",
-    company: "Tech Austria",
-    title: "Senior Full Stack Engineer",
-    location: "Vienna, Austria",
-    remoteType: "hybrid",
-    salaryText: "€70,000 - €85,000",
-    description: "Build innovative solutions for the fintech sector.",
-    applyUrl: "https://www.example.com/apply-tech-austria",
-    datePosted: new Date().toISOString(),
-    source: "Company Website",
-    sourceType: "manual",
-    sourceTrustLevel: "high",
-    fetchedAt: new Date().toISOString(),
-    status: "active",
-    applyLinkQuality: "direct_company_apply",
-    matchData: {
-      score: 92,
-      explanation: "Your expertise in React and Node.js perfectly aligns with their core tech stack.",
-      reasons: ["Strong backend experience", "Experience with fintech preferred"],
-      risks: ["Requires German B2 proficiency"],
-      recommendedAction: "apply now",
-      status: "new",
-      createdAt: new Date().toISOString()
-    }
-  },
-  {
-    id: "mock-2",
-    company: "Green Solutions GmbH",
-    title: "Frontend Developer (React)",
-    location: "Linz, Austria",
-    remoteType: "remote",
-    salaryText: "€55,000 - €65,000",
-    description: "Develop user-centric interfaces for solar energy management platforms.",
-    applyUrl: "https://www.example.com/apply-green-solutions",
-    datePosted: new Date().toISOString(),
-    source: "LinkedIn",
-    sourceType: "manual",
-    sourceTrustLevel: "medium",
-    fetchedAt: new Date().toISOString(),
-    status: "active",
-    applyLinkQuality: "direct_company_apply",
-    matchData: {
-      score: 85,
-      explanation: "Great match for your frontend skills and preference for remote work.",
-      reasons: ["Strong React background", "Culture of sustainability"],
-      risks: ["Initial contract period"],
-      recommendedAction: "apply now",
-      status: "new",
-      createdAt: new Date().toISOString()
-    }
-  },
-  {
-    id: "mock-3",
-    company: "Global Logistics Corp",
-    title: "Technical Lead",
-    location: "Graz, Austria",
-    remoteType: "on-site",
-    salaryText: "€90,000+",
-    description: "Lead deep-tech infrastructure projects for global cargo networks.",
-    applyUrl: "https://www.example.com/apply-global-logistics",
-    datePosted: new Date().toISOString(),
-    source: "Indeed",
-    sourceType: "manual",
-    sourceTrustLevel: "medium",
-    fetchedAt: new Date().toISOString(),
-    status: "active",
-    applyLinkQuality: "company_job_page",
-    matchData: {
-      score: 78,
-      explanation: "High seniority match, though location might be a factor.",
-      reasons: ["Extensive leadership experience", "Strong system architecture skills"],
-      risks: ["On-site requirement in Graz"],
-      recommendedAction: "maybe apply",
-      status: "new",
-      createdAt: new Date().toISOString()
-    }
-  },
-  {
-    id: "mock-4",
-    company: "Alpine AI",
-    title: "Python Backend Developer",
-    location: "Innsbruck, Austria",
-    remoteType: "remote",
-    salaryText: "€60,000 - €75,000",
-    description: "Develop scalable microservices for AI-powered weather forecasting.",
-    applyUrl: "https://www.example.com/apply-alpine-ai",
-    datePosted: new Date().toISOString(),
-    source: "Manual",
-    sourceType: "manual",
-    sourceTrustLevel: "high",
-    fetchedAt: new Date().toISOString(),
-    status: "active",
-    applyLinkQuality: "direct_company_apply",
-    matchData: {
-      score: 88,
-      explanation: "Excellent match for your Python expertise and remote preference.",
-      reasons: ["Top-tier Python skills", "Passion for AI/ML domains"],
-      risks: ["Startup high-pressure environment"],
-      recommendedAction: "apply now",
-      status: "new",
-      createdAt: new Date().toISOString()
-    }
-  },
-  {
-    id: "mock-5",
-    company: "FinanzData",
-    title: "React Specialist",
-    location: "Vienna, Austria",
-    remoteType: "hybrid",
-    salaryText: "€50,000 - €60,000",
-    description: "Join a modern development team building secure banking dashboards.",
-    applyUrl: "https://www.example.com/apply-finanzdata",
-    datePosted: new Date().toISOString(),
-    source: "LinkedIn",
-    sourceType: "manual",
-    sourceTrustLevel: "medium",
-    fetchedAt: new Date().toISOString(),
-    status: "active",
-    applyLinkQuality: "direct_company_apply",
-    matchData: {
-      score: 95,
-      explanation: "Your React experience is exactly what they need for their new project.",
-      reasons: ["React mastery", "Banking experience is a plus"],
-      risks: ["Strict security protocols"],
-      recommendedAction: "apply now",
-      status: "new",
-      createdAt: new Date().toISOString()
-    }
-  }
-];
-
-const PreferencesForm = ({ profile, onSave, onFindJobs, setView }: { 
+export const PreferencesForm = ({ profile, onSave, onFindJobs, setView }: { 
   profile: UserProfile; 
   onSave: (updatedProfile: UserProfile) => Promise<void>; 
   onFindJobs: () => void;
@@ -1002,7 +898,7 @@ const PreferencesForm = ({ profile, onSave, onFindJobs, setView }: {
     targetCityOrRemote: profile.targetCityOrRemote || "",
     employmentType: profile.employmentType || "full-time",
     workModePreference: profile.workModePreference || "hybrid",
-    minSalary: profile.minSalary || 45000,
+    minSalary: profile.minSalary ?? 45000,
     noticePeriod: profile.noticePeriod || "",
     visaStatus: profile.visaStatus || "",
     languages: profile.languages || [],
@@ -1015,6 +911,7 @@ const PreferencesForm = ({ profile, onSave, onFindJobs, setView }: {
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saveSuccess, setSaveSuccess] = useState(false);
+  const saveBusy=React.useRef(false);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
     const { name, value, type } = e.target;
@@ -1038,6 +935,7 @@ const PreferencesForm = ({ profile, onSave, onFindJobs, setView }: {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if(saveBusy.current)return;saveBusy.current=true;
     try {
       setIsSaving(true);
       setSaveError(null);
@@ -1047,7 +945,7 @@ const PreferencesForm = ({ profile, onSave, onFindJobs, setView }: {
     } catch (err: any) {
       setSaveError(err.message || "Failed to save preferences.");
     } finally {
-      setIsSaving(false);
+      saveBusy.current=false;setIsSaving(false);
     }
   };
 
@@ -1063,7 +961,7 @@ const PreferencesForm = ({ profile, onSave, onFindJobs, setView }: {
         </div>
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-12">
+      <form onSubmit={handleSubmit} className="space-y-12"><fieldset disabled={isSaving} className="space-y-12">
         <section className="space-y-6">
           <h3 className="text-lg font-bold text-gray-900 flex items-center space-x-2">
             <span className="w-1.5 h-5 bg-indigo-600 rounded-full"></span>
@@ -1071,9 +969,9 @@ const PreferencesForm = ({ profile, onSave, onFindJobs, setView }: {
           </h3>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div className="space-y-2">
-              <label className="text-xs font-black text-gray-400 uppercase tracking-widest">Target Country</label>
+              <label htmlFor="preference-targetCountry" className="text-xs font-black text-gray-400 uppercase tracking-widest">Target Country</label>
               <select 
-                name="targetCountry" 
+                id="preference-targetCountry" name="targetCountry" 
                 value={formData.targetCountry} 
                 onChange={handleChange}
                 className="w-full p-4 bg-gray-50 border-none rounded-2xl outline-none focus:ring-2 focus:ring-indigo-500 font-bold text-gray-900"
@@ -1086,9 +984,9 @@ const PreferencesForm = ({ profile, onSave, onFindJobs, setView }: {
             </div>
 
             <div className="space-y-2">
-              <label className="text-xs font-black text-gray-400 uppercase tracking-widest">Target City</label>
+              <label htmlFor="preference-targetCityOrRemote" className="text-xs font-black text-gray-400 uppercase tracking-widest">Target City</label>
               <input 
-                name="targetCityOrRemote" 
+                id="preference-targetCityOrRemote" name="targetCityOrRemote" 
                 value={formData.targetCityOrRemote} 
                 onChange={handleChange}
                 placeholder="e.g. Vienna, Salzburg"
@@ -1097,9 +995,9 @@ const PreferencesForm = ({ profile, onSave, onFindJobs, setView }: {
             </div>
 
             <div className="space-y-2">
-              <label className="text-xs font-black text-gray-400 uppercase tracking-widest">Remote Preference</label>
+              <label htmlFor="preference-workModePreference" className="text-xs font-black text-gray-400 uppercase tracking-widest">Remote Preference</label>
               <select 
-                name="workModePreference" 
+                id="preference-workModePreference" name="workModePreference" 
                 value={formData.workModePreference} 
                 onChange={handleChange}
                 className="w-full p-4 bg-gray-50 border-none rounded-2xl outline-none focus:ring-2 focus:ring-indigo-500 font-bold text-gray-900"
@@ -1112,9 +1010,9 @@ const PreferencesForm = ({ profile, onSave, onFindJobs, setView }: {
             </div>
 
             <div className="space-y-2">
-              <label className="text-xs font-black text-gray-400 uppercase tracking-widest">Employment Type</label>
+              <label htmlFor="preference-employmentType" className="text-xs font-black text-gray-400 uppercase tracking-widest">Employment Type</label>
               <select 
-                name="employmentType" 
+                id="preference-employmentType" name="employmentType" 
                 value={formData.employmentType} 
                 onChange={handleChange}
                 className="w-full p-4 bg-gray-50 border-none rounded-2xl outline-none focus:ring-2 focus:ring-indigo-500 font-bold text-gray-900"
@@ -1135,9 +1033,9 @@ const PreferencesForm = ({ profile, onSave, onFindJobs, setView }: {
           </h3>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div className="space-y-2">
-              <label className="text-xs font-black text-gray-400 uppercase tracking-widest">Target Seniority</label>
+              <label htmlFor="preference-seniority" className="text-xs font-black text-gray-400 uppercase tracking-widest">Target Seniority</label>
               <select 
-                name="seniority" 
+                id="preference-seniority" name="seniority" 
                 value={formData.seniority} 
                 onChange={handleChange}
                 className="w-full p-4 bg-gray-50 border-none rounded-2xl outline-none focus:ring-2 focus:ring-indigo-500 font-bold text-gray-900"
@@ -1151,12 +1049,12 @@ const PreferencesForm = ({ profile, onSave, onFindJobs, setView }: {
             </div>
 
             <div className="space-y-2">
-              <label className="text-xs font-black text-gray-400 uppercase tracking-widest">Minimum Annual Gross Salary (€)</label>
+              <label htmlFor="preference-minSalary" className="text-xs font-black text-gray-400 uppercase tracking-widest">Minimum Annual Gross Salary (€)</label>
               <div className="relative">
                 <span className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 font-bold">€</span>
                 <input 
-                  type="number"
-                  name="minSalary" 
+                  id="preference-minSalary" type="number"
+                  min={0} max={100000000} name="minSalary" 
                   value={formData.minSalary} 
                   onChange={handleChange}
                   className="w-full p-4 pl-10 bg-gray-50 border-none rounded-2xl outline-none focus:ring-2 focus:ring-indigo-500 font-bold text-gray-900"
@@ -1165,9 +1063,9 @@ const PreferencesForm = ({ profile, onSave, onFindJobs, setView }: {
             </div>
 
             <div className="md:col-span-2 space-y-2">
-              <label className="text-xs font-black text-gray-400 uppercase tracking-widest">Preferred Job Titles (Comma separated)</label>
+              <label htmlFor="preference-preferredTitles" className="text-xs font-black text-gray-400 uppercase tracking-widest">Preferred Job Titles (Comma separated)</label>
               <input 
-                value={formData.preferredTitles?.join(", ")} 
+                id="preference-preferredTitles" value={formData.preferredTitles?.join(", ")} 
                 onChange={(e) => handleArrayChange("preferredTitles", e.target.value)}
                 placeholder="e.g. Senior Software Engineer, Technical Lead"
                 className="w-full p-4 bg-gray-50 border-none rounded-2xl outline-none focus:ring-2 focus:ring-indigo-500 font-bold text-gray-900"
@@ -1175,9 +1073,9 @@ const PreferencesForm = ({ profile, onSave, onFindJobs, setView }: {
             </div>
 
             <div className="md:col-span-2 space-y-2">
-              <label className="text-xs font-black text-gray-400 uppercase tracking-widest">Roles to Avoid (Comma separated)</label>
+              <label htmlFor="preference-rolesToAvoid" className="text-xs font-black text-gray-400 uppercase tracking-widest">Roles to Avoid (Comma separated)</label>
               <input 
-                value={formData.rolesToAvoid?.join(", ")} 
+                id="preference-rolesToAvoid" value={formData.rolesToAvoid?.join(", ")} 
                 onChange={(e) => handleArrayChange("rolesToAvoid", e.target.value)}
                 placeholder="e.g. Sales, Frontend-only roles"
                 className="w-full p-4 bg-gray-50 border-none rounded-2xl outline-none focus:ring-2 focus:ring-indigo-500 font-bold text-gray-900"
@@ -1193,9 +1091,9 @@ const PreferencesForm = ({ profile, onSave, onFindJobs, setView }: {
           </h3>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div className="space-y-2">
-              <label className="text-xs font-black text-gray-400 uppercase tracking-widest">Languages (Comma separated)</label>
+              <label htmlFor="preference-languages" className="text-xs font-black text-gray-400 uppercase tracking-widest">Languages (Comma separated)</label>
               <input 
-                value={formData.languages?.join(", ")} 
+                id="preference-languages" value={formData.languages?.join(", ")} 
                 onChange={(e) => handleArrayChange("languages", e.target.value)}
                 placeholder="e.g. English (C2), German (B2)"
                 className="w-full p-4 bg-gray-50 border-none rounded-2xl outline-none focus:ring-2 focus:ring-indigo-500 font-bold text-gray-900"
@@ -1203,9 +1101,9 @@ const PreferencesForm = ({ profile, onSave, onFindJobs, setView }: {
             </div>
 
             <div className="space-y-2">
-              <label className="text-xs font-black text-gray-400 uppercase tracking-widest">Work Authorization / Visa Status</label>
+              <label htmlFor="preference-visaStatus" className="text-xs font-black text-gray-400 uppercase tracking-widest">Work Authorization / Visa Status</label>
               <input 
-                name="visaStatus" 
+                id="preference-visaStatus" name="visaStatus" 
                 value={formData.visaStatus} 
                 onChange={handleChange}
                 placeholder="e.g. EU Citizen, Red-White-Red Card"
@@ -1214,9 +1112,9 @@ const PreferencesForm = ({ profile, onSave, onFindJobs, setView }: {
             </div>
 
             <div className="space-y-2">
-              <label className="text-xs font-black text-gray-400 uppercase tracking-widest">Notice Period</label>
+              <label htmlFor="preference-noticePeriod" className="text-xs font-black text-gray-400 uppercase tracking-widest">Notice Period</label>
               <input 
-                name="noticePeriod" 
+                id="preference-noticePeriod" name="noticePeriod" 
                 value={formData.noticePeriod} 
                 onChange={handleChange}
                 placeholder="e.g. 1 month, immediately"
@@ -1225,9 +1123,9 @@ const PreferencesForm = ({ profile, onSave, onFindJobs, setView }: {
             </div>
 
             <div className="space-y-2">
-              <label className="text-xs font-black text-gray-400 uppercase tracking-widest">Companies to Exclude (Comma separated)</label>
+              <label htmlFor="preference-companiesToExclude" className="text-xs font-black text-gray-400 uppercase tracking-widest">Companies to Exclude (Comma separated)</label>
               <input 
-                value={formData.companiesToExclude?.join(", ")} 
+                id="preference-companiesToExclude" value={formData.companiesToExclude?.join(", ")} 
                 onChange={(e) => handleArrayChange("companiesToExclude", e.target.value)}
                 placeholder="Current employer or competitors"
                 className="w-full p-4 bg-gray-50 border-none rounded-2xl outline-none focus:ring-2 focus:ring-indigo-500 font-bold text-gray-900"
@@ -1237,7 +1135,7 @@ const PreferencesForm = ({ profile, onSave, onFindJobs, setView }: {
         </section>
 
         {saveError && (
-          <div className="p-4 bg-red-50 border border-red-100 text-red-600 text-sm rounded-2xl flex items-center space-x-2">
+          <div role="alert" className="p-4 bg-red-50 border border-red-100 text-red-600 text-sm rounded-2xl flex items-center space-x-2">
             <AlertCircle size={16} />
             <span>{saveError}</span>
           </div>
@@ -1285,7 +1183,7 @@ const PreferencesForm = ({ profile, onSave, onFindJobs, setView }: {
               <Search size={32} />
             </div>
             <h3 className="text-2xl font-black mb-2">Ready to Scan?</h3>
-            <p className="text-indigo-100 mb-8 font-medium">Your preferences are saved. We can now search for the best matches across all Austrian job boards.</p>
+            <p className="text-indigo-100 mb-8 font-medium">Your preferences are saved. Start a new search when you are ready. Existing saved results remain available.</p>
             <button
               type="button"
               onClick={onFindJobs}
@@ -1295,7 +1193,7 @@ const PreferencesForm = ({ profile, onSave, onFindJobs, setView }: {
             </button>
           </div>
         )}
-      </form>
+      </fieldset></form>
     </div>
   );
 };
@@ -1358,38 +1256,11 @@ const StatusSelector = ({ status, onStatusChange }: { status: JobMatch['status']
   );
 };
 
-const TailoringModal = ({ profile, job, onClose }: { profile: UserProfile, job: any, onClose: () => void }) => {
-  const [data, setData] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
+export const TailoringModal = ({ profile, job, onClose }: { profile: UserProfile, job: any, onClose: () => void }) => {
+  const {data,loading,error,retry,cancel}=useArtifact("cv_tailored",profile,job,profileArtifactFetch);
   const [activeTab, setActiveTab] = useState<"highlights" | "ats">("highlights");
 
-  useEffect(() => {
-    const controller = new AbortController();
-    const fetchTailoring = async () => {
-      try {
-        const res = await fetch("/api/generate-artifact", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ type: "cv_tailored", profile, job }),
-          signal: controller.signal
-        });
-        const result = await res.json();
-        if (!controller.signal.aborted) {
-          setData(result);
-        }
-      } catch (e: any) {
-        if (e.name !== 'AbortError') {
-          console.error(e);
-        }
-      } finally {
-        if (!controller.signal.aborted) {
-          setLoading(false);
-        }
-      }
-    };
-    fetchTailoring();
-    return () => controller.abort();
-  }, [profile, job]);
+
 
   return (
     <div className="fixed inset-0 bg-black/40 backdrop-blur-sm z-[70] flex items-center justify-center p-6">
@@ -1403,11 +1274,12 @@ const TailoringModal = ({ profile, job, onClose }: { profile: UserProfile, job: 
             <h3 className="text-xl font-bold text-gray-900">CV Tailoring Guide</h3>
             <p className="text-sm text-gray-500">Optimizing for {job.company} • {job.title}</p>
           </div>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-600 p-2">
+          <button aria-label="Close tool" onClick={onClose} className="text-gray-400 hover:text-gray-600 p-2">
             <XCircle size={24} />
           </button>
         </div>
 
+        <ArtifactRecovery loading={loading} error={error} retry={retry} cancel={cancel}/>
         {loading ? (
           <div className="flex-1 flex flex-col items-center justify-center py-20">
             <Loader2 className="animate-spin text-indigo-600 mb-4" size={40} />
@@ -1496,15 +1368,7 @@ const TailoringModal = ({ profile, job, onClose }: { profile: UserProfile, job: 
                 <section className="space-y-4">
                   <div className="flex items-center justify-between">
                     <h4 className="text-xs font-black uppercase tracking-widest text-gray-400">ATS Optimized CV Text</h4>
-                    <button 
-                      onClick={() => {
-                        navigator.clipboard.writeText(data.atsExportText);
-                        alert("Copied to clipboard!");
-                      }}
-                      className="text-xs font-bold text-indigo-600 hover:underline"
-                    >
-                      Copy to Clipboard
-                    </button>
+                    <CopyTextButton text={data.atsExportText} label="Copy CV text" isCurrent={()=>auth.currentUser?.uid===profile.userId}/>
                   </div>
                   <pre className="p-8 bg-gray-900 text-gray-300 rounded-3xl text-xs font-mono whitespace-pre-wrap leading-relaxed border border-gray-800">
                     {data.atsExportText}
@@ -1521,7 +1385,7 @@ const TailoringModal = ({ profile, job, onClose }: { profile: UserProfile, job: 
           <p className="text-[10px] text-gray-400 max-w-sm italic">
             Note: This content is generated based strictly on your uploaded CV. Do not use these bullet points if they misrepresent your actual experience.
           </p>
-          <button 
+          <button disabled={!data||loading||!!error} 
             onClick={onClose}
             className="px-8 py-4 bg-indigo-600 text-white rounded-2xl font-bold hover:bg-indigo-700 shadow-lg shadow-indigo-100 active:scale-95 transition-all"
           >
@@ -1533,26 +1397,27 @@ const TailoringModal = ({ profile, job, onClose }: { profile: UserProfile, job: 
   );
 };
 
-const PrivacyModal = ({ profile, onUpdate, onClose, onDeleteAccount, onDeleteCV, onDeleteProfile, onDeleteMatches }: { 
+export const PrivacyModal = ({ profile, onUpdate, onClose }: { 
   profile: UserProfile | null; 
-  onUpdate: (updated: UserProfile) => void; 
+  onUpdate: (settings:UserProfile['privacySettings'],baseline:UserProfile['privacySettings']) => Promise<void>; 
   onClose: () => void;
-  onDeleteAccount: () => void;
-  onDeleteCV: () => void;
-  onDeleteProfile: () => void;
-  onDeleteMatches: () => void;
 }) => {
   const [settings, setSettings] = useState(profile?.privacySettings || {
-    cvProcessingConsent: true,
+    cvProcessingConsent: false,
     emailAlertsConsent: false,
     dataRetentionDays: 90,
-    gdprAcceptedAt: new Date().toISOString(),
+    gdprAcceptedAt: '',
     supportAccessGranted: false
   });
 
+  const baseline=React.useRef(profile?.privacySettings);
+  const mounted=React.useRef(true);React.useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
+  const pending=React.useRef(false),[busy,setBusy]=useState(false),[saveError,setSaveError]=useState<string|null>(null);
+  const save=async()=>{if(pending.current||!profile||!baseline.current)return;pending.current=true;setBusy(true);setSaveError(null);try{await onUpdate(settings,baseline.current);if(mounted.current)onClose();}catch{if(mounted.current)setSaveError(PRIVACY_SAVE_ERROR);}finally{pending.current=false;if(mounted.current)setBusy(false);}};
+
   return (
     <div className="fixed inset-0 bg-black/40 backdrop-blur-sm z-[80] flex items-center justify-center p-6">
-      <motion.div 
+      <motion.div role="dialog" aria-modal="true" aria-label="Privacy preferences"
         initial={{ opacity: 0, scale: 0.9 }}
         animate={{ opacity: 1, scale: 1 }}
         className="bg-white rounded-[2.5rem] w-full max-w-2xl overflow-hidden shadow-2xl flex flex-col max-h-[90vh]"
@@ -1565,7 +1430,7 @@ const PrivacyModal = ({ profile, onUpdate, onClose, onDeleteAccount, onDeleteCV,
               <p className="text-sm text-gray-500">Manage how we handle your personal information</p>
             </div>
           </div>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-600 p-2">
+          <button disabled={busy} onClick={onClose} className="text-gray-400 hover:text-gray-600 p-2">
             <XCircle size={24} />
           </button>
         </div>
@@ -1581,13 +1446,16 @@ const PrivacyModal = ({ profile, onUpdate, onClose, onDeleteAccount, onDeleteCV,
                 <li>Educational background</li>
                 <li>Contact information (email, phone)</li>
               </ul>
-              <p className="font-bold text-indigo-600">We do NOT share your CV with 3rd parties or use it to train our AI models. Data is stored in encrypted databases in accordance with GDPR.</p>
+              <p className="font-bold text-indigo-600">When enabled and requested, optional AI tools send profile and job information to the configured AI provider. Review processing consent before using them. Retention choices are preferences; operational deletion and provider handling still require verification.</p>
             </div>
           </section>
 
           {profile ? (
             <>
-              <section className="space-y-6">
+              <fieldset disabled={busy} className="space-y-6">
+                <label className="flex items-center justify-between font-bold">CV processing consent
+                  <input type="checkbox" aria-label="CV processing consent" checked={settings.cvProcessingConsent} onChange={e=>setSettings({...settings,cvProcessingConsent:e.target.checked})}/>
+                </label>
                 <div className="flex items-center justify-between">
                   <div>
                     <p className="font-bold text-gray-900">Email Notifications</p>
@@ -1595,7 +1463,7 @@ const PrivacyModal = ({ profile, onUpdate, onClose, onDeleteAccount, onDeleteCV,
                   </div>
                   <input 
                     type="checkbox"
-                    checked={settings?.emailAlertsConsent}
+                    aria-label="Email notifications" checked={settings?.emailAlertsConsent}
                     onChange={(e) => setSettings({...settings, emailAlertsConsent: e.target.checked})}
                     className="w-6 h-6 text-indigo-600 rounded-lg"
                   />
@@ -1604,11 +1472,11 @@ const PrivacyModal = ({ profile, onUpdate, onClose, onDeleteAccount, onDeleteCV,
                 <div className="flex items-center justify-between">
                   <div>
                     <p className="font-bold text-gray-900">Support Access</p>
-                    <p className="text-xs text-gray-500">Allow our team to see your profile for troubleshooting</p>
+                    <p className="text-xs text-gray-500">Store your support-access preference. Actual access enforcement still requires verification.</p>
                   </div>
                   <input 
                     type="checkbox"
-                    checked={settings?.supportAccessGranted}
+                    aria-label="Support access preference" checked={settings?.supportAccessGranted}
                     onChange={(e) => setSettings({...settings, supportAccessGranted: e.target.checked})}
                     className="w-6 h-6 text-indigo-600 rounded-lg"
                   />
@@ -1616,9 +1484,9 @@ const PrivacyModal = ({ profile, onUpdate, onClose, onDeleteAccount, onDeleteCV,
 
                 <div className="space-y-2">
                   <p className="font-bold text-gray-900">Data Retention</p>
-                  <p className="text-xs text-gray-500 mb-3">How long should we store your profile data after your last visit?</p>
+                  <p className="text-xs text-gray-500 mb-3">Choose a stored retention preference. Automatic deletion is not verified.</p>
                   <select 
-                    value={settings?.dataRetentionDays}
+                    aria-label="Data retention preference" value={settings?.dataRetentionDays}
                     onChange={(e) => setSettings({...settings, dataRetentionDays: Number(e.target.value)})}
                     className="w-full p-4 border border-gray-200 rounded-2xl outline-none focus:ring-2 focus:ring-indigo-500 font-bold text-gray-700"
                   >
@@ -1628,45 +1496,11 @@ const PrivacyModal = ({ profile, onUpdate, onClose, onDeleteAccount, onDeleteCV,
                     <option value={-1}>Forever</option>
                   </select>
                 </div>
-              </section>
+              </fieldset>
 
-          <section className="pt-8 border-t border-gray-100 space-y-4">
-            <h4 className="text-xs font-black uppercase tracking-widest text-red-500">Danger Zone</h4>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <button 
-                type="button"
-                onClick={onDeleteCV}
-                className="flex items-center justify-center space-x-2 p-4 border border-red-100 text-red-600 font-bold rounded-2xl hover:bg-red-50 transition-colors text-xs"
-              >
-                <Trash2 size={16} />
-                <span>Delete Uploaded CV</span>
-              </button>
-              <button 
-                type="button"
-                onClick={onDeleteProfile}
-                className="flex items-center justify-center space-x-2 p-4 border border-red-100 text-red-600 font-bold rounded-2xl hover:bg-red-50 transition-colors text-xs"
-              >
-                <FileText size={16} />
-                <span>Delete Parsed Profile</span>
-              </button>
-              <button 
-                type="button"
-                onClick={onDeleteMatches}
-                className="flex items-center justify-center space-x-2 p-4 border border-red-100 text-red-600 font-bold rounded-2xl hover:bg-red-50 transition-colors text-xs"
-              >
-                <Star size={16} />
-                <span>Delete Matches</span>
-              </button>
-              <button 
-                type="button"
-                onClick={onDeleteAccount}
-                className="flex items-center justify-center space-x-2 p-4 bg-red-600 text-white font-bold rounded-2xl hover:bg-red-700 shadow-lg shadow-red-100 transition-colors text-xs"
-              >
-                <XCircle size={16} />
-                <span>Delete Account</span>
-              </button>
-            </div>
-          </section>
+              <section aria-label="Deletion availability" className="p-4 border rounded-2xl text-sm">
+                Deletion is currently unavailable. Uploaded-file removal, complete profile/match cleanup and authentication-account deletion have not been verified. Signing out does not delete your account. No deletion request is sent from this panel.
+              </section>
             </>
           ) : (
             <div className="p-6 bg-indigo-50 rounded-3xl text-sm text-indigo-700 text-center">
@@ -1675,10 +1509,11 @@ const PrivacyModal = ({ profile, onUpdate, onClose, onDeleteAccount, onDeleteCV,
           )}
         </div>
 
+        {saveError&&<p role="alert" className="px-8 text-red-700">{saveError}</p>}
         <div className="p-8 bg-gray-50 border-t border-gray-100 flex space-x-4">
           <button 
             type="button"
-            onClick={onClose}
+            disabled={busy} onClick={onClose}
             className="flex-1 py-4 px-6 rounded-2xl font-bold text-gray-600 hover:bg-gray-100 transition-colors"
           >
             {profile ? 'Cancel' : 'Close'}
@@ -1686,13 +1521,10 @@ const PrivacyModal = ({ profile, onUpdate, onClose, onDeleteAccount, onDeleteCV,
           {profile && (
             <button 
               type="button"
-              onClick={() => {
-                onUpdate({...profile, privacySettings: settings});
-                onClose();
-              }}
+              disabled={busy} onClick={()=>void save()}
               className="flex-1 py-4 px-6 bg-indigo-600 text-white rounded-2xl font-bold hover:bg-indigo-700 shadow-lg shadow-indigo-100 active:scale-95 transition-all"
             >
-              Save Preferences
+              {busy?'Saving preferences…':'Save Preferences'}
             </button>
           )}
         </div>
@@ -2435,37 +2267,10 @@ const AdminDashboard = () => {
   );
 };
 
-const InterviewPrepModal = ({ profile, job, onClose }: { profile: UserProfile, job: any, onClose: () => void }) => {
-  const [data, setData] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
+export const InterviewPrepModal = ({ profile, job, onClose }: { profile: UserProfile, job: any, onClose: () => void }) => {
+  const {data,loading,error,retry,cancel}=useArtifact("interview_prep",profile,job,profileArtifactFetch);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    const fetchPrep = async () => {
-      try {
-        const res = await fetch("/api/generate-artifact", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ type: "interview_prep", profile, job }),
-          signal: controller.signal
-        });
-        const result = await res.json();
-        if (!controller.signal.aborted) {
-          setData(result);
-        }
-      } catch (e: any) {
-        if (e.name !== 'AbortError') {
-          console.error(e);
-        }
-      } finally {
-        if (!controller.signal.aborted) {
-          setLoading(false);
-        }
-      }
-    };
-    fetchPrep();
-    return () => controller.abort();
-  }, [profile, job]);
+
 
   return (
     <div className="fixed inset-0 bg-black/40 backdrop-blur-sm z-[70] flex items-center justify-center p-6">
@@ -2479,11 +2284,12 @@ const InterviewPrepModal = ({ profile, job, onClose }: { profile: UserProfile, j
             <h3 className="text-xl font-bold text-gray-900">Interview Prep Pack</h3>
             <p className="text-sm text-gray-500">Master your interview with {job.company}</p>
           </div>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-600 p-2">
+          <button aria-label="Close tool" onClick={onClose} className="text-gray-400 hover:text-gray-600 p-2">
             <XCircle size={24} />
           </button>
         </div>
 
+        <ArtifactRecovery loading={loading} error={error} retry={retry} cancel={cancel}/>
         {loading ? (
           <div className="flex-1 flex flex-col items-center justify-center py-20">
             <Loader2 className="animate-spin text-indigo-600 mb-4" size={40} />
@@ -2602,15 +2408,7 @@ const InterviewPrepModal = ({ profile, job, onClose }: { profile: UserProfile, j
                   <div className="p-5 bg-gray-900 text-gray-300 rounded-3xl text-[10px] font-mono whitespace-pre-wrap leading-relaxed">
                     {data.followUpEmail}
                   </div>
-                  <button 
-                    onClick={() => {
-                       navigator.clipboard.writeText(data.followUpEmail);
-                       alert("Email template copied!");
-                    }}
-                    className="text-[10px] font-bold text-indigo-600 hover:underline"
-                  >
-                    Copy Template
-                  </button>
+                  <CopyTextButton text={data.followUpEmail} label="Copy email template" isCurrent={()=>auth.currentUser?.uid===profile.userId}/>
                 </section>
               </div>
             </div>
@@ -2623,7 +2421,7 @@ const InterviewPrepModal = ({ profile, job, onClose }: { profile: UserProfile, j
           <div className="text-[10px] text-gray-400 italic">
             Focus Concept: <span className="font-bold text-gray-500">{data?.answerStructure || "STAR Method"}</span>
           </div>
-          <button 
+          <button disabled={!data||loading||!!error} 
             onClick={onClose}
             className="px-8 py-4 bg-indigo-600 text-white rounded-2xl font-bold hover:bg-indigo-700 shadow-lg shadow-indigo-100 active:scale-95 transition-all"
           >
@@ -2637,37 +2435,12 @@ const InterviewPrepModal = ({ profile, job, onClose }: { profile: UserProfile, j
 
 /* --- 1. Cover Letter & DIN 5008 Anschreiben Generator --- */
 const CoverLetterModal = ({ profile, job, onClose }: { profile: UserProfile, job: any, onClose: () => void }) => {
-  const [data, setData] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
-  const [copied, setCopied] = useState(false);
+  const {data,loading,error,retry,cancel}=useArtifact("cover_letter",profile,job,profileArtifactFetch);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    const fetchCoverLetter = async () => {
-      try {
-        const res = await fetch("/api/generate-artifact", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ type: "cover_letter", profile, job }),
-          signal: controller.signal
-        });
-        const result = await res.json();
-        if (!controller.signal.aborted) setData(result);
-      } catch (e: any) {
-        if (e.name !== 'AbortError') console.error(e);
-      } finally {
-        if (!controller.signal.aborted) setLoading(false);
-      }
-    };
-    fetchCoverLetter();
-    return () => controller.abort();
-  }, [profile, job]);
 
-  const handleCopy = (text: string) => {
-    navigator.clipboard.writeText(text);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
+
+
+
 
   return (
     <div className="fixed inset-0 bg-black/40 backdrop-blur-sm z-[70] flex items-center justify-center p-4 sm:p-6 overflow-y-auto">
@@ -2680,9 +2453,10 @@ const CoverLetterModal = ({ profile, job, onClose }: { profile: UserProfile, job
               <p className="text-xs text-gray-500">Tailored German/English application letter for {job.company}</p>
             </div>
           </div>
-          <button onClick={onClose} className="p-2 text-gray-400 hover:text-gray-600 rounded-full hover:bg-gray-100"><X size={20} /></button>
+          <button aria-label="Close tool" onClick={onClose} className="p-2 text-gray-400 hover:text-gray-600 rounded-full hover:bg-gray-100"><X size={20} /></button>
         </div>
 
+        <ArtifactRecovery loading={loading} error={error} retry={retry} cancel={cancel}/>
         {loading ? (
           <div className="flex-1 flex flex-col items-center justify-center py-20 space-y-4">
             <Loader2 size={36} className="animate-spin text-indigo-600" />
@@ -2695,19 +2469,13 @@ const CoverLetterModal = ({ profile, job, onClose }: { profile: UserProfile, job
                 <p className="text-[10px] font-black uppercase tracking-wider text-indigo-600">Subject Line</p>
                 <p className="text-sm font-bold text-gray-900 mt-0.5">{data.subjectLine}</p>
               </div>
-              <button onClick={() => handleCopy(data.subjectLine)} className="px-3 py-1.5 bg-white text-indigo-600 border border-indigo-200 rounded-xl text-xs font-bold hover:bg-indigo-50 flex items-center space-x-1">
-                {copied ? <Check size={14} /> : <Copy size={14} />}
-                <span>{copied ? 'Copied' : 'Copy'}</span>
-              </button>
+              <CopyTextButton text={data.subjectLine} label="Copy subject" isCurrent={()=>auth.currentUser?.uid===profile.userId}/>
             </div>
 
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-black uppercase tracking-wider text-gray-500">Formatted Cover Letter</span>
-                <button onClick={() => handleCopy(data.fullLetterFormatted || `${data.salutation}\n\n${data.openingHook}\n\n${data.coreValueParagraph}\n\n${data.dachCultureFit}\n\n${data.closingAndCallToAction}`)} className="px-4 py-2 bg-indigo-600 text-white rounded-xl text-xs font-bold hover:bg-indigo-700 shadow-sm flex items-center space-x-1.5">
-                  <Copy size={14} />
-                  <span>Copy Full Letter</span>
-                </button>
+                <CopyTextButton text={data.fullLetterFormatted} label="Copy full letter" isCurrent={()=>auth.currentUser?.uid===profile.userId}/>
               </div>
               <div className="p-5 bg-gray-50 border border-gray-200 rounded-2xl text-xs text-gray-800 space-y-3 font-sans leading-relaxed whitespace-pre-wrap">
                 <p className="font-bold text-gray-900">{data.salutation}</p>
@@ -2738,30 +2506,9 @@ const CoverLetterModal = ({ profile, job, onClose }: { profile: UserProfile, job
 
 /* --- 2. AI Salary Benchmark & Tax Calculator --- */
 const SalaryBenchmarkModal = ({ profile, job, onClose }: { profile: UserProfile, job: any, onClose: () => void }) => {
-  const [data, setData] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
+  const {data,loading,error,retry,cancel}=useArtifact("salary_benchmark",profile,job,profileArtifactFetch);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    const fetchSalary = async () => {
-      try {
-        const res = await fetch("/api/generate-artifact", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ type: "salary_benchmark", profile, job }),
-          signal: controller.signal
-        });
-        const result = await res.json();
-        if (!controller.signal.aborted) setData(result);
-      } catch (e: any) {
-        if (e.name !== 'AbortError') console.error(e);
-      } finally {
-        if (!controller.signal.aborted) setLoading(false);
-      }
-    };
-    fetchSalary();
-    return () => controller.abort();
-  }, [profile, job]);
+
 
   return (
     <div className="fixed inset-0 bg-black/40 backdrop-blur-sm z-[70] flex items-center justify-center p-4 sm:p-6 overflow-y-auto">
@@ -2774,9 +2521,10 @@ const SalaryBenchmarkModal = ({ profile, job, onClose }: { profile: UserProfile,
               <p className="text-xs text-gray-500">Gross-to-Net calculator & negotiation insights for {job.company}</p>
             </div>
           </div>
-          <button onClick={onClose} className="p-2 text-gray-400 hover:text-gray-600 rounded-full hover:bg-gray-100"><X size={20} /></button>
+          <button aria-label="Close tool" onClick={onClose} className="p-2 text-gray-400 hover:text-gray-600 rounded-full hover:bg-gray-100"><X size={20} /></button>
         </div>
 
+        <ArtifactRecovery loading={loading} error={error} retry={retry} cancel={cancel}/>
         {loading ? (
           <div className="flex-1 flex flex-col items-center justify-center py-20 space-y-4">
             <Loader2 size={36} className="animate-spin text-emerald-600" />
@@ -2830,30 +2578,9 @@ const SalaryBenchmarkModal = ({ profile, job, onClose }: { profile: UserProfile,
 
 /* --- 3. AI Skill Gap & 14-Day Micro-learning Roadmap --- */
 const SkillGapRoadmapModal = ({ profile, job, onClose }: { profile: UserProfile, job: any, onClose: () => void }) => {
-  const [data, setData] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
+  const {data,loading,error,retry,cancel}=useArtifact("skill_gap",profile,job,profileArtifactFetch);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    const fetchSkillGap = async () => {
-      try {
-        const res = await fetch("/api/generate-artifact", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ type: "skill_gap", profile, job }),
-          signal: controller.signal
-        });
-        const result = await res.json();
-        if (!controller.signal.aborted) setData(result);
-      } catch (e: any) {
-        if (e.name !== 'AbortError') console.error(e);
-      } finally {
-        if (!controller.signal.aborted) setLoading(false);
-      }
-    };
-    fetchSkillGap();
-    return () => controller.abort();
-  }, [profile, job]);
+
 
   return (
     <div className="fixed inset-0 bg-black/40 backdrop-blur-sm z-[70] flex items-center justify-center p-4 sm:p-6 overflow-y-auto">
@@ -2866,9 +2593,10 @@ const SkillGapRoadmapModal = ({ profile, job, onClose }: { profile: UserProfile,
               <p className="text-xs text-gray-500">Actionable plan to bridge qualification gaps for {job.title}</p>
             </div>
           </div>
-          <button onClick={onClose} className="p-2 text-gray-400 hover:text-gray-600 rounded-full hover:bg-gray-100"><X size={20} /></button>
+          <button aria-label="Close tool" onClick={onClose} className="p-2 text-gray-400 hover:text-gray-600 rounded-full hover:bg-gray-100"><X size={20} /></button>
         </div>
 
+        <ArtifactRecovery loading={loading} error={error} retry={retry} cancel={cancel}/>
         {loading ? (
           <div className="flex-1 flex flex-col items-center justify-center py-20 space-y-4">
             <Loader2 size={36} className="animate-spin text-amber-600" />
@@ -2921,37 +2649,12 @@ const SkillGapRoadmapModal = ({ profile, job, onClose }: { profile: UserProfile,
 
 /* --- 4. AI Cold Outreach & Recruiter Message Drafter --- */
 const ColdOutreachModal = ({ profile, job, onClose }: { profile: UserProfile, job: any, onClose: () => void }) => {
-  const [data, setData] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const {data,loading,error,retry,cancel}=useArtifact("cold_outreach",profile,job,profileArtifactFetch);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    const fetchOutreach = async () => {
-      try {
-        const res = await fetch("/api/generate-artifact", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ type: "cold_outreach", profile, job }),
-          signal: controller.signal
-        });
-        const result = await res.json();
-        if (!controller.signal.aborted) setData(result);
-      } catch (e: any) {
-        if (e.name !== 'AbortError') console.error(e);
-      } finally {
-        if (!controller.signal.aborted) setLoading(false);
-      }
-    };
-    fetchOutreach();
-    return () => controller.abort();
-  }, [profile, job]);
 
-  const handleCopy = (text: string, key: string) => {
-    navigator.clipboard.writeText(text);
-    setCopiedKey(key);
-    setTimeout(() => setCopiedKey(null), 2000);
-  };
+
+
+
 
   return (
     <div className="fixed inset-0 bg-black/40 backdrop-blur-sm z-[70] flex items-center justify-center p-4 sm:p-6 overflow-y-auto">
@@ -2964,9 +2667,10 @@ const ColdOutreachModal = ({ profile, job, onClose }: { profile: UserProfile, jo
               <p className="text-xs text-gray-500">Personalized outreach messages for recruiters at {job.company}</p>
             </div>
           </div>
-          <button onClick={onClose} className="p-2 text-gray-400 hover:text-gray-600 rounded-full hover:bg-gray-100"><X size={20} /></button>
+          <button aria-label="Close tool" onClick={onClose} className="p-2 text-gray-400 hover:text-gray-600 rounded-full hover:bg-gray-100"><X size={20} /></button>
         </div>
 
+        <ArtifactRecovery loading={loading} error={error} retry={retry} cancel={cancel}/>
         {loading ? (
           <div className="flex-1 flex flex-col items-center justify-center py-20 space-y-4">
             <Loader2 size={36} className="animate-spin text-blue-600" />
@@ -2977,10 +2681,7 @@ const ColdOutreachModal = ({ profile, job, onClose }: { profile: UserProfile, jo
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-black uppercase tracking-wider text-blue-700">XING Message (German - Formal "Sie")</span>
-                <button onClick={() => handleCopy(data.xingMessageGerman, 'xing')} className="px-3 py-1 bg-blue-50 text-blue-700 border border-blue-200 rounded-lg text-xs font-bold hover:bg-blue-100 flex items-center space-x-1">
-                  {copiedKey === 'xing' ? <Check size={14} /> : <Copy size={14} />}
-                  <span>{copiedKey === 'xing' ? 'Copied' : 'Copy'}</span>
-                </button>
+                <CopyTextButton text={data.xingMessageGerman} label="Copy XING message" isCurrent={()=>auth.currentUser?.uid===profile.userId}/>
               </div>
               <div className="p-4 bg-gray-50 border border-gray-200 rounded-2xl text-xs text-gray-800 leading-relaxed font-sans whitespace-pre-wrap">
                 {data.xingMessageGerman}
@@ -2990,10 +2691,7 @@ const ColdOutreachModal = ({ profile, job, onClose }: { profile: UserProfile, jo
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-black uppercase tracking-wider text-indigo-700">LinkedIn InMail (English/German)</span>
-                <button onClick={() => handleCopy(data.linkedInMessageEnglish, 'linkedin')} className="px-3 py-1 bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-lg text-xs font-bold hover:bg-indigo-100 flex items-center space-x-1">
-                  {copiedKey === 'linkedin' ? <Check size={14} /> : <Copy size={14} />}
-                  <span>{copiedKey === 'linkedin' ? 'Copied' : 'Copy'}</span>
-                </button>
+                <CopyTextButton text={data.linkedInMessageEnglish} label="Copy LinkedIn message" isCurrent={()=>auth.currentUser?.uid===profile.userId}/>
               </div>
               <div className="p-4 bg-gray-50 border border-gray-200 rounded-2xl text-xs text-gray-800 leading-relaxed font-sans whitespace-pre-wrap">
                 {data.linkedInMessageEnglish}
@@ -3017,30 +2715,9 @@ const ColdOutreachModal = ({ profile, job, onClose }: { profile: UserProfile, jo
 
 /* --- 5. AI DACH Visa & Relocation Eligibility Calculator --- */
 const VisaRelocationModal = ({ profile, job, onClose }: { profile: UserProfile, job: any, onClose: () => void }) => {
-  const [data, setData] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
+  const {data,loading,error,retry,cancel}=useArtifact("visa_guide",profile,job,profileArtifactFetch);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    const fetchVisa = async () => {
-      try {
-        const res = await fetch("/api/generate-artifact", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ type: "visa_guide", profile, job }),
-          signal: controller.signal
-        });
-        const result = await res.json();
-        if (!controller.signal.aborted) setData(result);
-      } catch (e: any) {
-        if (e.name !== 'AbortError') console.error(e);
-      } finally {
-        if (!controller.signal.aborted) setLoading(false);
-      }
-    };
-    fetchVisa();
-    return () => controller.abort();
-  }, [profile, job]);
+
 
   return (
     <div className="fixed inset-0 bg-black/40 backdrop-blur-sm z-[70] flex items-center justify-center p-4 sm:p-6 overflow-y-auto">
@@ -3053,9 +2730,10 @@ const VisaRelocationModal = ({ profile, job, onClose }: { profile: UserProfile, 
               <p className="text-xs text-gray-500">Work permit & immigration point analysis for {job.location || 'DACH'}</p>
             </div>
           </div>
-          <button onClick={onClose} className="p-2 text-gray-400 hover:text-gray-600 rounded-full hover:bg-gray-100"><X size={20} /></button>
+          <button aria-label="Close tool" onClick={onClose} className="p-2 text-gray-400 hover:text-gray-600 rounded-full hover:bg-gray-100"><X size={20} /></button>
         </div>
 
+        <ArtifactRecovery loading={loading} error={error} retry={retry} cancel={cancel}/>
         {loading ? (
           <div className="flex-1 flex flex-col items-center justify-center py-20 space-y-4">
             <Loader2 size={36} className="animate-spin text-purple-600" />
@@ -3103,28 +2781,38 @@ const VisaRelocationModal = ({ profile, job, onClose }: { profile: UserProfile, 
   );
 };
 
-const MarkAppliedModal = ({ 
+export const MarkAppliedModal = ({ 
+  matchData,
   onClose, 
   onConfirm 
 }: { 
   onClose: () => void; 
-  onConfirm: (data: { appliedAt: string; notes: string; followUpDate?: string }) => void;
+  matchData: any;
+  onConfirm: (data: { appliedAt: string; notes: string; followUpDate?: string },baseline:Record<string,string>) => Promise<unknown>;
 }) => {
-  const [appliedAt, setAppliedAt] = useState(new Date().toISOString().split('T')[0]);
-  const [notes, setNotes] = useState("");
-  const [followUpDate, setFollowUpDate] = useState("");
+  const save=useConfirmedSave(true);
+  const baseline=React.useRef(applicationBaseline(matchData));
+  const draftRevision=React.useRef(0),renderedRevision=draftRevision.current;
+  const inputOwners=React.useRef<Record<string,object|null>>({});
+  const renderedInputs=Object.fromEntries(['appliedAt', 'notes', 'followUpDate'].map(field=>[field,{}]));
+  inputOwners.current={...renderedInputs};
+  const edit=(field:string,change:()=>void)=>{if(!save.canEdit()||inputOwners.current[field]!==renderedInputs[field])return;inputOwners.current[field]=null;draftRevision.current++;change();};
+  const [appliedAt, setAppliedAt] = useState(matchData.appliedAt || new Date().toISOString().split('T')[0]);
+  const [notes, setNotes] = useState(matchData.notes || "");
+  const [followUpDate, setFollowUpDate] = useState(matchData.followUpDate || "");
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    onConfirm({
+    if(renderedRevision!==draftRevision.current)return;
+    void save.run(()=>onConfirm({
       appliedAt,
       notes,
-      followUpDate: followUpDate || undefined
-    });
+      followUpDate: followUpDate || (baseline.current.followUpDate ? '' : undefined)
+    },baseline.current),onClose);
   };
 
   return (
-    <div className="fixed inset-0 bg-black/40 backdrop-blur-sm z-[70] flex items-center justify-center p-6 bg-opacity-50">
+    <div role="dialog" aria-modal="true" aria-label="Mark as Applied" className="fixed inset-0 bg-black/40 backdrop-blur-sm z-[70] flex items-center justify-center p-6 bg-opacity-50">
       <motion.div 
         initial={{ opacity: 0, scale: 0.95 }}
         animate={{ opacity: 1, scale: 1 }}
@@ -3136,53 +2824,54 @@ const MarkAppliedModal = ({
             <span className="w-1.5 h-5 bg-emerald-500 rounded-full"></span>
             <span>Mark as Applied</span>
           </h3>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-600 transition-colors">
+          <button aria-label="Close Mark as Applied" disabled={save.busy} onClick={()=>save.dismiss(onClose)} className="text-gray-400 hover:text-gray-600 transition-colors">
             <XCircle size={22} />
           </button>
         </div>
 
+        {save.error&&<p role="alert" className="px-6 text-red-700">{save.error}</p>}
         <form onSubmit={handleSubmit} className="p-6 space-y-4">
           <div className="space-y-1.5 flex flex-col">
-            <label className="text-xs font-bold text-gray-500 uppercase tracking-wider">Application Date *</label>
-            <input 
+            <label htmlFor="application-mark-0" className="text-xs font-bold text-gray-500 uppercase tracking-wider">Application Date *</label>
+            <input id="application-mark-0" disabled={save.busy}
               type="date"
               required
-              value={appliedAt}
-              onChange={e => setAppliedAt(e.target.value)}
+              value={applicationCalendarDay(appliedAt) ?? ''}
+              onChange={e => edit('appliedAt',()=>setAppliedAt(e.target.value))}
               className="w-full p-3 border border-gray-200 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 text-sm font-medium"
             />
           </div>
 
           <div className="space-y-1.5 flex flex-col">
-            <label className="text-xs font-bold text-gray-500 uppercase tracking-wider">Notes</label>
-            <textarea 
+            <label htmlFor="application-mark-1" className="text-xs font-bold text-gray-500 uppercase tracking-wider">Notes</label>
+            <textarea id="application-mark-1" disabled={save.busy} maxLength={20000}
               rows={3}
               value={notes}
-              onChange={e => setNotes(e.target.value)}
+              onChange={e => edit('notes',()=>setNotes(e.target.value))}
               placeholder="e.g. Applied via corporate site, referred by contact..."
               className="w-full p-3 border border-gray-200 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 text-sm font-medium"
             />
           </div>
 
           <div className="space-y-1.5 flex flex-col">
-            <label className="text-xs font-bold text-gray-500 uppercase tracking-wider">Follow-up Date (Optional)</label>
-            <input 
+            <label htmlFor="application-mark-2" className="text-xs font-bold text-gray-500 uppercase tracking-wider">Follow-up Date (Optional)</label>
+            <input id="application-mark-2" disabled={save.busy}
               type="date"
-              value={followUpDate}
-              onChange={e => setFollowUpDate(e.target.value)}
+              value={followUpDate.split('T')[0]}
+              onChange={e => edit('followUpDate',()=>setFollowUpDate(e.target.value))}
               className="w-full p-3 border border-gray-200 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 text-sm font-medium"
             />
           </div>
 
           <div className="pt-4 flex space-x-3">
-            <button 
+            <button disabled={save.busy}
               type="button"
-              onClick={onClose}
+              onClick={()=>save.dismiss(onClose)}
               className="flex-1 px-4 py-3 border border-gray-100 rounded-xl font-bold text-gray-500 hover:bg-gray-50 transition-all text-xs"
             >
               Cancel
             </button>
-            <button 
+            <button disabled={save.busy}
               type="submit"
               className="flex-1 px-4 py-3 bg-emerald-600 text-white rounded-xl font-bold hover:bg-emerald-700 shadow-md transition-all text-xs"
             >
@@ -3195,18 +2884,25 @@ const MarkAppliedModal = ({
   );
 };
 
-const DetailsModal = ({ matchData, onClose, onSave }: { matchData: any, onClose: () => void, onSave: (data: any) => void }) => {
+export const DetailsModal = ({ matchData, onClose, onSave }: { matchData: any, onClose: () => void, onSave: (data: any,baseline:Record<string,string>) => Promise<unknown> }) => {
+  const save=useConfirmedSave(true);
+  const baseline=React.useRef(applicationBaseline(matchData));
+  const draftRevision=React.useRef(0),renderedRevision=draftRevision.current;
+  const inputOwners=React.useRef<Record<string,object|null>>({});
+  const renderedInputs=Object.fromEntries(['notes', 'interviewDate', 'followUpDate', 'cvVersionUsed', 'appliedAt'].map(field=>[field,{}]));
+  inputOwners.current={...renderedInputs};
+  const edit=(field:string,change:()=>void)=>{if(!save.canEdit()||inputOwners.current[field]!==renderedInputs[field])return;inputOwners.current[field]=null;draftRevision.current++;change();};
   const [data, setData] = useState({
     notes: matchData.notes || "",
     interviewDate: matchData.interviewDate || "",
     followUpDate: matchData.followUpDate || "",
-    cvVersionUsed: matchData.cvVersionUsed || "Standard",
-    appliedAt: matchData.appliedAt || new Date().toISOString().split('T')[0],
+    cvVersionUsed: matchData.cvVersionUsed || "",
+    appliedAt: matchData.appliedAt || "",
     outcome: matchData.outcome || "",
   });
 
   return (
-    <div className="fixed inset-0 bg-black/40 backdrop-blur-sm z-[60] flex items-center justify-center p-6">
+    <div role="dialog" aria-modal="true" aria-label="Application Details" className="fixed inset-0 bg-black/40 backdrop-blur-sm z-[60] flex items-center justify-center p-6">
       <motion.div 
         initial={{ opacity: 0, scale: 0.9 }}
         animate={{ opacity: 1, scale: 1 }}
@@ -3214,7 +2910,7 @@ const DetailsModal = ({ matchData, onClose, onSave }: { matchData: any, onClose:
       >
         <div className="p-8 border-b border-gray-100 flex items-center justify-between">
           <h3 className="text-xl font-bold text-gray-900">Application Details</h3>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-600">
+          <button aria-label="Close Application Details" disabled={save.busy} onClick={()=>save.dismiss(onClose)} className="text-gray-400 hover:text-gray-600">
             <XCircle size={24} />
           </button>
         </div>
@@ -3222,20 +2918,20 @@ const DetailsModal = ({ matchData, onClose, onSave }: { matchData: any, onClose:
         <div className="p-8 space-y-6 max-h-[70vh] overflow-y-auto">
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <label className="text-xs font-bold text-gray-400 uppercase tracking-wider">Application Date</label>
-              <input 
+              <label htmlFor="application-details-0" className="text-xs font-bold text-gray-400 uppercase tracking-wider">Application Date</label>
+              <input id="application-details-0" disabled={save.busy}
                 type="date"
                 value={data.appliedAt.split('T')[0]}
-                onChange={e => setData({...data, appliedAt: e.target.value})}
+                onChange={e => {const value=e.target.value;edit('appliedAt',()=>setData(current=>({...current, appliedAt:value})));}}
                 className="w-full p-3 border border-gray-200 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 text-sm"
               />
             </div>
             <div className="space-y-2">
-              <label className="text-xs font-bold text-gray-400 uppercase tracking-wider">CV Version</label>
-              <input 
+              <label htmlFor="application-details-1" className="text-xs font-bold text-gray-400 uppercase tracking-wider">CV Version</label>
+              <input id="application-details-1" disabled={save.busy}
                 type="text"
                 value={data.cvVersionUsed}
-                onChange={e => setData({...data, cvVersionUsed: e.target.value})}
+                onChange={e => {const value=e.target.value;edit('cvVersionUsed',()=>setData(current=>({...current, cvVersionUsed:value})));}}
                 placeholder="e.g. V1, Tailored"
                 className="w-full p-3 border border-gray-200 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 text-sm"
               />
@@ -3244,30 +2940,30 @@ const DetailsModal = ({ matchData, onClose, onSave }: { matchData: any, onClose:
 
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <label className="text-xs font-bold text-gray-400 uppercase tracking-wider">Interview Date</label>
-              <input 
+              <label htmlFor="application-details-2" className="text-xs font-bold text-gray-400 uppercase tracking-wider">Interview Date</label>
+              <input id="application-details-2" disabled={save.busy}
                 type="date"
-                value={data.interviewDate}
-                onChange={e => setData({...data, interviewDate: e.target.value})}
+                value={data.interviewDate.split('T')[0]}
+                onChange={e => {const value=e.target.value;edit('interviewDate',()=>setData(current=>({...current, interviewDate:value})));}}
                 className="w-full p-3 border border-gray-200 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 text-sm"
               />
             </div>
             <div className="space-y-2">
-              <label className="text-xs font-bold text-gray-400 uppercase tracking-wider">Follow-up Date</label>
-              <input 
+              <label htmlFor="application-details-3" className="text-xs font-bold text-gray-400 uppercase tracking-wider">Follow-up Date</label>
+              <input id="application-details-3" disabled={save.busy}
                 type="date"
-                value={data.followUpDate}
-                onChange={e => setData({...data, followUpDate: e.target.value})}
+                value={data.followUpDate.split('T')[0]}
+                onChange={e => {const value=e.target.value;edit('followUpDate',()=>setData(current=>({...current, followUpDate:value})));}}
                 className="w-full p-3 border border-gray-200 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 text-sm"
               />
             </div>
           </div>
           
           <div className="space-y-2">
-             <label className="text-xs font-bold text-gray-400 uppercase tracking-wider">Notes</label>
-             <textarea 
+             <label htmlFor="application-details-4" className="text-xs font-bold text-gray-400 uppercase tracking-wider">Notes</label>
+             <textarea id="application-details-4" disabled={save.busy} maxLength={20000}
                value={data.notes}
-               onChange={e => setData({...data, notes: e.target.value})}
+               onChange={e => {const value=e.target.value;edit('notes',()=>setData(current=>({...current, notes:value})));}}
                rows={4}
                placeholder="Add internal notes about the role, recruiter, or process..."
                className="w-full p-3 border border-gray-200 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 text-sm"
@@ -3275,15 +2971,16 @@ const DetailsModal = ({ matchData, onClose, onSave }: { matchData: any, onClose:
           </div>
         </div>
 
+        {save.error&&<p role="alert" className="px-8 text-red-700">{save.error}</p>}
         <div className="p-8 bg-gray-50 border-t border-gray-100 flex space-x-4">
-          <button 
-            onClick={onClose}
+          <button disabled={save.busy}
+            onClick={()=>save.dismiss(onClose)}
             className="flex-1 px-6 py-4 rounded-2xl font-bold text-gray-600 hover:bg-gray-100 transition-colors"
           >
             Cancel
           </button>
-          <button 
-            onClick={() => onSave(data)}
+          <button disabled={save.busy}
+            onClick={() => {if(renderedRevision===draftRevision.current)void save.run(()=>onSave({...data},baseline.current),onClose);}}
             className="flex-1 px-6 py-4 bg-indigo-600 text-white rounded-2xl font-bold hover:bg-indigo-700 shadow-lg shadow-indigo-100 active:scale-95 transition-all"
           >
             Save Details
@@ -3297,12 +2994,31 @@ const DetailsModal = ({ matchData, onClose, onSave }: { matchData: any, onClose:
 interface JobCardProps {
   profile: UserProfile;
   job: JobPosting & { matchData: any };
-  onUpdateStatus: (jobId: string, status: JobMatch['status']) => void;
-  onUpdateDetails: (jobId: string, details: any) => void;
+  onUpdateStatus: (jobId: string, status: JobMatch['status'], baseline: ReturnType<typeof applicationBaseline>) => Promise<unknown>;
+  onUpdateDetails: (jobId: string, details: any,baseline?:Record<string,string>) => Promise<unknown>;
   isTracker?: boolean;
 }
 
-const JobCard: React.FC<JobCardProps> = ({ profile, job, onUpdateStatus, onUpdateDetails, isTracker }) => {
+function formatApplicationCalendarDate(value?: string) {
+  const calendarDay = applicationCalendarDay(value);
+  return calendarDay ? new Date(calendarDay).toLocaleDateString(undefined, {timeZone: 'UTC'}) : '—';
+}
+
+function applicationCalendarDay(value: unknown) {
+  // The date editor shows the stored calendar portion of both dates and legacy timestamps.
+  const calendarDay = typeof value === 'string' ? value.split('T', 1)[0] : '';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(calendarDay)) return null;
+  const date = new Date(calendarDay);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === calendarDay
+    ? calendarDay : null;
+}
+
+export const JobCard: React.FC<JobCardProps> = ({ profile, job, onUpdateStatus, onUpdateDetails, isTracker }) => {
+  const statusSave=useConfirmedSave();
+  const changeStatus = (status: JobMatch['status']) => {
+    const baseline = applicationBaseline(job.matchData);
+    void statusSave.run(() => onUpdateStatus(job.id, status, baseline));
+  };
   const [showDetails, setShowDetails] = useState(false);
   const [showTailoring, setShowTailoring] = useState(false);
   const [showPrep, setShowPrep] = useState(false);
@@ -3353,7 +3069,7 @@ const JobCard: React.FC<JobCardProps> = ({ profile, job, onUpdateStatus, onUpdat
                 if (s === 'applied') {
                   setShowMarkAppliedModal(true);
                 } else {
-                  onUpdateStatus(job.id, s);
+                  changeStatus(s);
                 }
               }} 
             />
@@ -3398,12 +3114,12 @@ const JobCard: React.FC<JobCardProps> = ({ profile, job, onUpdateStatus, onUpdat
             <div className="flex flex-wrap gap-4 mb-4 p-4 bg-gray-50 rounded-2xl border border-gray-100">
                <div className="flex items-center space-x-2 text-[11px] text-gray-500 font-medium">
                   <Calendar size={14} className="text-indigo-400" />
-                  <span>Applied: {job.matchData.appliedAt ? new Date(job.matchData.appliedAt).toLocaleDateString() : '—'}</span>
+                  <span>Applied: {formatApplicationCalendarDate(job.matchData.appliedAt)}</span>
                </div>
                {job.matchData.interviewDate && (
                  <div className="flex items-center space-x-2 text-[11px] text-gray-500 font-medium">
                     <Clock size={14} className="text-pink-400" />
-                    <span>Interview: {new Date(job.matchData.interviewDate).toLocaleDateString()}</span>
+                    <span>Interview: {formatApplicationCalendarDate(job.matchData.interviewDate)}</span>
                  </div>
                )}
                <button 
@@ -3417,25 +3133,20 @@ const JobCard: React.FC<JobCardProps> = ({ profile, job, onUpdateStatus, onUpdat
             </div>
           )}
 
+          {statusSave.error&&<p role="alert" className="text-red-700">{statusSave.error}</p>}
           {showDetails && (
             <DetailsModal 
               matchData={job.matchData} 
               onClose={() => setShowDetails(false)} 
-              onSave={(data) => {
-                onUpdateDetails(job.id, data);
-                setShowDetails(false);
-              }}
+              onSave={(data,baseline) => onUpdateDetails(job.id,data,baseline)}
             />
           )}
 
           {showMarkAppliedModal && (
             <MarkAppliedModal 
+              matchData={job.matchData}
               onClose={() => setShowMarkAppliedModal(false)}
-              onConfirm={(data) => {
-                onUpdateStatus(job.id, 'applied');
-                onUpdateDetails(job.id, data);
-                setShowMarkAppliedModal(false);
-              }}
+              onConfirm={(data,baseline) => onUpdateDetails(job.id,{...data,status:'applied'},baseline)}
             />
           )}
 
@@ -3575,7 +3286,7 @@ const JobCard: React.FC<JobCardProps> = ({ profile, job, onUpdateStatus, onUpdat
             <div className="flex flex-wrap items-center gap-2">
               <button 
                 type="button"
-                onClick={() => onUpdateStatus(job.id, 'saved')}
+                disabled={statusSave.busy} onClick={() => changeStatus('saved')}
                 className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center space-x-1.5 transition-all ${
                   job.matchData.status === 'saved' 
                     ? 'bg-amber-150 text-amber-800 border border-amber-300 shadow-sm' 
@@ -3589,7 +3300,7 @@ const JobCard: React.FC<JobCardProps> = ({ profile, job, onUpdateStatus, onUpdat
 
               <button 
                 type="button"
-                onClick={() => onUpdateStatus(job.id, 'skipped')}
+                disabled={statusSave.busy} onClick={() => changeStatus('skipped')}
                 className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center space-x-1.5 transition-all ${
                   job.matchData.status === 'skipped' 
                     ? 'bg-red-100 text-red-800 border border-red-200' 
@@ -3736,50 +3447,52 @@ const Dashboard = ({
   onUpdateDetails,
   unsavedChanges = [],
   onSyncToCloud,
-  isSyncing = false
+  isSyncing = false,
+  sourceWarning = null
 }: { 
   profile: UserProfile; 
   matches: (JobPosting & { matchData: any })[];
   isRefreshing: boolean;
   onRefresh: () => void;
-  onUpdateStatus: (jobId: string, status: JobMatch['status']) => void;
-  onUpdateDetails: (jobId: string, details: any) => void;
+  onUpdateStatus: (jobId: string, status: JobMatch['status'], baseline: ReturnType<typeof applicationBaseline>) => Promise<unknown>;
+  onUpdateDetails: (jobId: string, details: any,baseline?:Record<string,string>) => Promise<unknown>;
   unsavedChanges?: string[];
   onSyncToCloud?: () => void;
   isSyncing?: boolean;
+  sourceWarning?: string | null;
 }) => {
   const [activeTab, setActiveTab] = useState<"search" | "tracker">("search");
   
-  // Filter States
-  const [minScore, setMinScore] = useState<number | null>(null);
-  const [applyNowOnly, setApplyNowOnly] = useState(false);
-  const [workMode, setWorkMode] = useState<string>("any");
-  const [hasSalary, setHasSalary] = useState(false);
-  const [showSavedOnly, setShowSavedOnly] = useState(false);
-  const [showAppliedOnly, setShowAppliedOnly] = useState(false);
+  const defaultFilters = { minScore: null as number | null, applyNowOnly: false, workMode: 'any', hasSalary: false, statusOnly: false };
+  const [searchFilters, setSearchFilters] = useState(defaultFilters);
+  const [trackerFilters, setTrackerFilters] = useState(defaultFilters);
+  const [reviewFollowUps, setReviewFollowUps] = useState(false);
 
-  const filteredMatches = (matches || []).filter(m => {
-    if (activeTab === 'search') {
-      // Basic search criteria: new or saved
-      const isSearchMatch = m.matchData.status === 'new' || m.matchData.status === 'saved';
-      if (!isSearchMatch) return false;
-      
-      // Admin filter
-      if (m.curationStatus === 'rejected') return false;
-    } else {
-      // Tracker criteria: everything else
-      const isTrackerMatch = !['new', 'saved', 'dismissed', 'skipped'].includes(m.matchData.status);
-      if (!isTrackerMatch) return false;
-    }
-
-    // Apply Filters
-    if (minScore !== null && (m.matchData.score || 0) < minScore) return false;
-    if (applyNowOnly && m.matchData.recommendedAction !== 'apply now') return false;
-    if (workMode !== 'any' && m.remoteType !== workMode) return false;
-    if (hasSalary && !m.salaryText) return false;
-    if (showSavedOnly && m.matchData.status !== 'saved') return false;
-    if (showAppliedOnly && m.matchData.status !== 'applied') return false;
-
+  const isSearch = activeTab === 'search';
+  const { minScore, applyNowOnly, workMode, hasSalary, statusOnly } = isSearch ? searchFilters : trackerFilters;
+  const setFilters = isSearch ? setSearchFilters : setTrackerFilters;
+  const reviewingFollowUps = !isSearch && reviewFollowUps;
+  const now = new Date();
+  const localDate = [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0')].join('-');
+  const dueFollowUps = (matches || []).filter(({matchData}) => {
+    const {status, followUpDate} = matchData;
+    if (!['applied', 'follow_up_needed', 'interview_scheduled', 'offer'].includes(status)) return false;
+    if (!followUpDate) return status === 'follow_up_needed';
+    const calendarDay = applicationCalendarDay(followUpDate);
+    return calendarDay !== null && calendarDay <= localDate;
+  });
+  const viewMatches = (matches || []).filter(match => {
+    const status = match.matchData.status;
+    return isSearch
+      ? (status === 'new' || status === 'saved') && match.curationStatus !== 'rejected'
+      : !['new', 'saved', 'dismissed', 'skipped'].includes(status);
+  });
+  const filteredMatches = reviewingFollowUps ? dueFollowUps : viewMatches.filter(match => {
+    if (statusOnly && match.matchData.status !== (isSearch ? 'saved' : 'applied')) return false;
+    if (minScore !== null && (match.matchData.score || 0) < minScore) return false;
+    if (applyNowOnly && match.matchData.recommendedAction !== 'apply now') return false;
+    if (workMode !== 'any' && match.remoteType !== workMode) return false;
+    if (hasSalary && !match.salaryText) return false;
     return true;
   });
 
@@ -3790,13 +3503,13 @@ const Dashboard = ({
     interviews: (matches || []).filter(m => m.matchData?.status === 'interview_scheduled').length,
     rejected: (matches || []).filter(m => m.matchData?.status === 'rejected').length,
     offers: (matches || []).filter(m => m.matchData?.status === 'offer').length,
-    followUps: (matches || []).filter(m => m.matchData?.status === 'follow_up_needed' || (m.matchData?.followUpDate && new Date(m.matchData.followUpDate) <= new Date())).length,
+    followUps: dueFollowUps.length,
   };
 
-  const dueFollowUps = (matches || []).filter(m => m.matchData?.followUpDate && new Date(m.matchData.followUpDate) <= new Date() && m.matchData.status !== 'archived');
 
   return (
     <div className="max-w-6xl mx-auto px-6 py-10">
+      <SourceHealthNotice message={sourceWarning} />
       <div className="mb-12">
         <div className="flex flex-col md:flex-row md:items-center justify-between mb-8 gap-4">
           <h2 className="text-4xl font-bold text-gray-900 tracking-tight">Career Dashboard</h2>
@@ -3866,11 +3579,13 @@ const Dashboard = ({
             </div>
             <div>
               <p className="text-sm font-black text-purple-900 uppercase tracking-widest mb-1">Follow-ups Due</p>
-              <p className="text-xs text-purple-700">You have {dueFollowUps.length} application{dueFollowUps.length > 1 ? 's' : ''} waiting for a follow-up today.</p>
+              <p className="text-xs text-purple-700">You have {dueFollowUps.length} application{dueFollowUps.length > 1 ? 's' : ''} waiting for a follow-up.</p>
             </div>
           </div>
           <button 
-            onClick={() => setActiveTab("tracker")}
+            type="button"
+            aria-pressed={reviewingFollowUps}
+            onClick={() => { setActiveTab("tracker"); setReviewFollowUps(true); }}
             className="px-6 py-3 bg-purple-600 text-white rounded-xl text-sm font-bold shadow-lg shadow-purple-100 hover:bg-purple-700 transition-all active:scale-95"
           >
             Review Tracker
@@ -3881,14 +3596,16 @@ const Dashboard = ({
       <div className="flex border-b border-gray-100 mb-8 overflow-x-auto">
         <button 
           type="button"
-          onClick={() => setActiveTab("search")}
+          onClick={() => { setActiveTab("search"); setReviewFollowUps(false); }}
+          aria-pressed={isSearch}
           className={`px-6 py-4 text-sm font-bold border-b-2 transition-all whitespace-nowrap ${activeTab === 'search' ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-gray-400 hover:text-gray-600'}`}
         >
           Matching Search
         </button>
         <button 
           type="button"
-          onClick={() => setActiveTab("tracker")}
+          onClick={() => { setActiveTab("tracker"); setReviewFollowUps(false); }}
+          aria-pressed={!isSearch}
           className={`px-6 py-4 text-sm font-bold border-b-2 transition-all whitespace-nowrap ${activeTab === 'tracker' ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-gray-400 hover:text-gray-600'}`}
         >
           Application Tracker
@@ -3897,7 +3614,7 @@ const Dashboard = ({
 
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-8">
         <div className="lg:col-span-1 space-y-6">
-          <div className="p-6 bg-white border border-gray-100 rounded-3xl shadow-sm">
+          {!reviewingFollowUps && <div className="p-6 bg-white border border-gray-100 rounded-3xl shadow-sm">
             <h3 className="font-bold text-gray-900 mb-4 flex items-center space-x-2">
               <span className="w-1.5 h-6 bg-indigo-600 rounded-full"></span>
               <span>Filters</span>
@@ -3908,13 +3625,17 @@ const Dashboard = ({
                 <label className="text-[10px] font-black uppercase tracking-widest text-gray-400">Match Quality</label>
                 <div className="flex flex-col gap-2">
                   <button 
-                    onClick={() => setMinScore(minScore === 80 ? null : 80)}
+                    type="button"
+                    aria-pressed={minScore === 80}
+                    onClick={() => setFilters(current => ({ ...current, minScore: current.minScore === 80 ? null : 80 }))}
                     className={`text-left px-4 py-3 rounded-xl text-xs font-bold transition-all ${minScore === 80 ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-100' : 'bg-gray-50 text-gray-600 hover:bg-gray-100'}`}
                   >
                     Score &gt; 80
                   </button>
                   <button 
-                    onClick={() => setApplyNowOnly(!applyNowOnly)}
+                    type="button"
+                    aria-pressed={applyNowOnly}
+                    onClick={() => setFilters(current => ({ ...current, applyNowOnly: !current.applyNowOnly }))}
                     className={`text-left px-4 py-3 rounded-xl text-xs font-bold transition-all ${applyNowOnly ? 'bg-emerald-600 text-white shadow-lg shadow-emerald-100' : 'bg-gray-50 text-gray-600 hover:bg-gray-100'}`}
                   >
                     Recommended: Apply Now
@@ -3923,10 +3644,13 @@ const Dashboard = ({
               </div>
 
               <div className="space-y-3">
-                <label className="text-[10px] font-black uppercase tracking-widest text-gray-400">Work Mode</label>
-                <select 
+                <label htmlFor="dashboard-work-mode" className="text-[10px] font-black uppercase tracking-widest text-gray-400">Work Mode</label>
+                <select id="dashboard-work-mode" 
                   value={workMode}
-                  onChange={(e) => setWorkMode(e.target.value)}
+                  onChange={event => {
+                    const workMode = event.target.value;
+                    setFilters(current => ({ ...current, workMode }));
+                  }}
                   className="w-full p-3 bg-gray-50 border-none rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 font-bold text-xs"
                 >
                   <option value="any">Any Mode</option>
@@ -3940,7 +3664,7 @@ const Dashboard = ({
                 <label className="text-[10px] font-black uppercase tracking-widest text-gray-400">Extras</label>
                 <div className="space-y-2">
                   <label className="flex items-center space-x-3 p-3 bg-gray-50 rounded-xl cursor-pointer hover:bg-gray-100 transition-all">
-                    <input type="checkbox" checked={hasSalary} onChange={() => setHasSalary(!hasSalary)} className="w-4 h-4 text-indigo-600 rounded-lg" />
+                    <input type="checkbox" checked={hasSalary} onChange={() => setFilters(current => ({ ...current, hasSalary: !current.hasSalary }))} className="w-4 h-4 text-indigo-600 rounded-lg" />
                     <span className="text-xs font-bold text-gray-700">Salary Disclosed</span>
                   </label>
                 </div>
@@ -3949,36 +3673,26 @@ const Dashboard = ({
               <div className="space-y-3">
                 <label className="text-[10px] font-black uppercase tracking-widest text-gray-400">Quick Views</label>
                 <div className="flex flex-col gap-2">
-                  <button 
-                    onClick={() => setShowSavedOnly(!showSavedOnly)}
-                    className={`text-left px-4 py-3 rounded-xl text-xs font-bold transition-all ${showSavedOnly ? 'bg-amber-500 text-white shadow-lg shadow-amber-100' : 'bg-gray-50 text-gray-600 hover:bg-gray-100'}`}
+                  <button
+                    type="button"
+                    aria-pressed={statusOnly}
+                    onClick={() => setFilters(current => ({ ...current, statusOnly: !current.statusOnly }))}
+                    className={`text-left px-4 py-3 rounded-xl text-xs font-bold transition-all ${statusOnly ? 'bg-indigo-600 text-white' : 'bg-gray-50 text-gray-600 hover:bg-gray-100'}`}
                   >
-                    Show Saved Only
-                  </button>
-                  <button 
-                    onClick={() => setShowAppliedOnly(!showAppliedOnly)}
-                    className={`text-left px-4 py-3 rounded-xl text-xs font-bold transition-all ${showAppliedOnly ? 'bg-indigo-500 text-white shadow-lg shadow-indigo-100' : 'bg-gray-50 text-gray-600 hover:bg-gray-100'}`}
-                  >
-                    Show Applied Only
+                    {isSearch ? 'Show Saved Only' : 'Show Applied Only'}
                   </button>
                 </div>
               </div>
 
               <button 
-                onClick={() => {
-                  setMinScore(null);
-                  setApplyNowOnly(false);
-                  setWorkMode('any');
-                  setHasSalary(false);
-                  setShowSavedOnly(false);
-                  setShowAppliedOnly(false);
-                }}
+                type="button"
+                onClick={() => setFilters(defaultFilters)}
                 className="w-full py-3 text-xs font-bold text-indigo-600 hover:underline"
               >
                 Clear All Filters
               </button>
             </div>
-          </div>
+          </div>}
 
           <div className="p-6 bg-white border border-gray-100 rounded-3xl shadow-sm">
             <h3 className="font-bold text-gray-900 mb-4 flex items-center space-x-2">
@@ -4022,8 +3736,8 @@ const Dashboard = ({
                 {filteredMatches.length === 0 && (
                   <div className="py-20 text-center bg-white border border-gray-100 rounded-[3rem]">
                     <Search className="mx-auto text-gray-200 mb-4" size={48} />
-                    <p className="text-gray-900 font-bold">No approved matches yet</p>
-                    <p className="text-gray-400 text-sm">Our operator is currently reviewing job postings to ensure high quality.</p>
+                    <p className="text-gray-900 font-bold">{viewMatches.length ? 'No matches fit these filters' : 'No approved matches yet'}</p>
+                    {viewMatches.length > 0 && <p className="text-gray-500 text-sm">Clear filters to review all available matches.</p>}
                   </div>
                 )}
               </div>
@@ -4031,11 +3745,16 @@ const Dashboard = ({
           ) : (
             <>
               <div className="flex items-center justify-between mb-6">
-                <h2 className="text-2xl font-bold text-gray-900 tracking-tight">In Progress</h2>
-                <div className="text-sm font-medium text-gray-500">
-                  {filteredMatches.length} active applications
+                <h2 className="text-2xl font-bold text-gray-900 tracking-tight">{reviewingFollowUps ? 'Follow-ups Due' : 'In Progress'}</h2>
+                <div role="status" className="text-sm font-medium text-gray-500">
+                  {filteredMatches.length} {reviewingFollowUps ? 'due for follow-up' : 'active applications'}
                 </div>
               </div>
+              {reviewingFollowUps && (
+                <button type="button" onClick={() => setReviewFollowUps(false)} className="mb-4 min-h-11 rounded-xl border border-indigo-200 px-4 text-sm font-bold text-indigo-700 focus-visible:outline-indigo-600">
+                  Return to tracker filters
+                </button>
+              )}
 
               <div className="space-y-4">
                 {filteredMatches.map((job) => (
@@ -4044,7 +3763,7 @@ const Dashboard = ({
                 {filteredMatches.length === 0 && (
                   <div className="py-20 text-center bg-white border border-gray-100 rounded-[3rem]">
                     <Search className="mx-auto text-gray-200 mb-4" size={48} />
-                    <p className="text-gray-900 font-bold">No applications match your filters</p>
+                    <p className="text-gray-900 font-bold">{reviewingFollowUps ? 'No follow-ups due' : viewMatches.length ? 'No applications match your filters' : 'No applications tracked yet'}</p>
                   </div>
                 )}
               </div>
@@ -4056,6 +3775,16 @@ const Dashboard = ({
   );
 };
 
+export const ProfileRecoveryNotice=({busy,error,onReload}:{busy:boolean;error:string|null;onReload:()=>void})=><section aria-label="Saved profile recovery" className="max-w-2xl mx-auto p-6 border border-amber-300 rounded-2xl">
+  <p role="status">Profile save needs verification. Your draft is kept. Reload saved profile before processing or saving again; review the stored version before continuing.</p>
+  {error&&<p role="alert">{error}</p>}<button type="button" disabled={busy} onClick={onReload} className="underline min-h-12 px-3 py-3">{busy?'Loading saved profile...':'Reload saved profile'}</button>
+</section>;
+
+export const AuthEntryNotice=({error,busy,onReload}:{error:string|null;busy:boolean;onReload:()=>void})=><section aria-label="Sign-in status" className="max-w-2xl mx-auto px-6 py-4">
+  {busy&&<p role="status">Complete Google sign-in in its window. Your account will appear after verification.</p>}
+  {error&&<div role="alert"><p>{error}</p><button type="button" onClick={onReload} className="underline min-h-12 px-3 py-3">Reload sign-in verification</button></div>}
+</section>;
+
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [view, setView] = useState<"hero" | "input" | "preferences" | "dashboard" | "admin">("hero");
@@ -4065,30 +3794,59 @@ export default function App() {
   const [isAdminUser, setIsAdminUser] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [authLoading, setAuthLoading] = useState(true);
+  const [loginBusy,setLoginBusy]=useState(false);
+  const [authError,setAuthError]=useState<string|null>(null);
+  const loginAttempt=React.useRef<ReturnType<typeof createLoginAttempt>|null>(null);
+  loginAttempt.current ??= createLoginAttempt(signInWithGoogle,{busy:setLoginBusy,error:setAuthError});
   const [showPrivacy, setShowPrivacy] = useState(false);
   const [showBetaFeedback, setShowBetaFeedback] = useState(false);
   
+  const accountGeneration=React.useRef(0);
+  const parseOwner=React.useRef<CvOperation|null>(null);
   // Request guards
   const [isParsingCv, setIsParsingCv] = useState(false);
   const [hasParsedCv, setHasParsedCv] = useState(false);
   const [lastParsedText, setLastParsedText] = useState<string | null>(null);
   const [parseError, setParseError] = useState<string | null>(null);
   const [isFetchingJobs, setIsFetchingJobs] = useState(false);
+  const [sourceWarning, setSourceWarning] = useState<string | null>(null);
+  const [restoreError, setRestoreError] = useState<string | null>(null);
   const [hasFetchedJobs, setHasFetchedJobs] = useState(false);
   
   const [isSavingProfile, setIsSavingProfile] = useState(false);
   const [isSavingPreferences, setIsSavingPreferences] = useState(false);
+  const profilePersistence=React.useRef(createProfilePersistence());
+  const [profileRecovery,setProfileRecovery]=useState(false);
+  const [profileRecovering,setProfileRecovering]=useState(false);
+  const profileRecoveryBusy=React.useRef(false);
+  const [profileRecoveryError,setProfileRecoveryError]=useState<string|null>(null);
+  const profileWriteGuard=React.useRef(createProfileWriteGuard());
   const [isSavingJobStatus, setIsSavingJobStatus] = useState(false);
   const [isSavingNotes, setIsSavingNotes] = useState(false);
 
+  const failAuthVerification=()=>{
+    accountGeneration.current++;profileWriteGuard.current.invalidate();loginAttempt.current!.invalidate();
+    setLoginBusy(false);setIsAdminUser(false);setUser(null);setProfile(null);setMatches([]);setSourceWarning(null);setRestoreError(null);setHasParsedCv(false);setHasFetchedJobs(false);setLastParsedText(null);setParseError(null);setView('hero');
+    setAuthLoading(false);setIsLoading(false);setAuthError('Your sign-in could not be verified. Private results are hidden. Reload to try again.');
+  };
   useEffect(() => {
     let unsubscribe = () => {};
+    let generation = 0;
     try {
       unsubscribe = onAuthStateChanged(
         auth, 
         async (u) => {
+          const current = ++generation;
+          accountGeneration.current++;parseOwner.current=null;setIsParsingCv(false);profileWriteGuard.current.invalidate();refreshBusy.current=false;setIsFetchingJobs(false);setIsSavingProfile(false);setIsSavingPreferences(false);
           console.log("Auth State Changed: ", u?.uid || "Logged Out");
+          setAuthError(null);setProfileRecovery(u?profilePersistence.current.required(u.uid):false);setProfileRecovering(false);profileRecoveryBusy.current=false;setProfileRecoveryError(null);
           setUser(u);
+          setProfile(null);
+          setMatches([]);
+          setSourceWarning(null);
+          setRestoreError(null);
+          setHasFetchedJobs(false);
+          setHasParsedCv(false);
           
           if (u) {
             setIsLoading(true);
@@ -4102,85 +3860,36 @@ export default function App() {
                 ]);
               };
 
-              const profileDoc = await withTimeout(getDoc(doc(db, "profiles", u.uid)), 6000, "Fetch profile");
-              if (profileDoc.exists()) {
-                const profileData = profileDoc.data() as UserProfile;
-                setProfile(profileData);
-                setHasParsedCv(true);
-                
-                if (profileData.hasFetchedJobs) {
-                  const q = query(collection(db, "matches"), where("userId", "==", u.uid), limit(40));
-                  const matchesSnap = await withTimeout(getDocs(q), 6000, "Fetch matched jobs");
-                  
-                  const matchDocsList: any[] = [];
-                  matchesSnap.forEach(docSnap => {
-                    matchDocsList.push(docSnap.data());
-                  });
-                  
-                  let loadedMatches: any[] = [];
-                  
-                  if (matchDocsList.length > 0) {
-                    try {
-                      const jobIds = matchDocsList.map(m => m.jobId).filter(Boolean);
-                      const uniqueJobIds = Array.from(new Set(jobIds));
-                      
-                      const jobDocsList: any[] = [];
-                      const chunkSize = 30;
-                      for (let i = 0; i < uniqueJobIds.length; i += chunkSize) {
-                        const chunk = uniqueJobIds.slice(i, i + chunkSize);
-                        const jobsQuery = query(collection(db, "jobs"), where(documentId(), "in", chunk));
-                        const jobsSnap = await getDocs(jobsQuery);
-                        jobsSnap.forEach(dSnap => {
-                          jobDocsList.push(dSnap.data());
-                        });
-                      }
-                      
-                      matchDocsList.forEach(matchData => {
-                        const job = jobDocsList.find(j => j.id === matchData.jobId);
-                        if (job) {
-                          loadedMatches.push({
-                            ...job,
-                            matchData: matchData
-                          });
-                        }
-                      });
-                    } catch (fetchJobsErr) {
-                      console.error("Failed to load real jobs corresponding to matches:", fetchJobsErr);
-                    }
-                  }
-                  
-                  if (loadedMatches.length === 0) {
-                    // Graceful fallback to MOCK_JOBS to prevent empty dashboard
-                    loadedMatches = MOCK_JOBS.map(job => {
-                      let matchDataToUse = { ...job.matchData };
-                      const foundMatch = matchDocsList.find(m => m.jobId === job.id);
-                      if (foundMatch) {
-                        matchDataToUse = { ...matchDataToUse, ...foundMatch };
-                      }
-                      return {
-                        ...job,
-                        matchData: matchDataToUse
-                      };
-                    });
-                  } else {
-                    // Sort by score falling
-                    loadedMatches.sort((a, b) => (b.matchData?.score || 0) - (a.matchData?.score || 0));
-                  }
-                  
-                  setMatches(loadedMatches);
-                  setHasFetchedJobs(true);
-                  setView("dashboard");
-                } else {
-                  setView("preferences");
-                }
-              } else {
-                setView("input");
+              const snapshot=await loadAccountSnapshot(u.uid,
+                ()=>withTimeout(getDocFromServer(doc(db,'profiles',u.uid)),6000,'Fetch saved profile'),
+                ()=>loadSavedPages(u.uid,async (after,readLimit)=>{
+                  const matchesSnap=await withTimeout(getDocsFromServer(query(collection(db,'matches'),where('userId','==',u.uid),orderBy(documentId()),...(after?[startAfter(after)]:[]),limit(readLimit))),6000,'Fetch matched jobs');
+                  requireServerSnapshot(matchesSnap);return matchesSnap.docs.map(snapshot=>({key:snapshot.id,value:snapshot.data() as JobMatch}));
+                },async ids=>{
+                  const jobsSnap=await withTimeout(getDocsFromServer(query(collection(db,'jobs'),where(documentId(),'in',ids))),6000,'Fetch saved listings');
+                  requireServerSnapshot(jobsSnap);return jobsSnap.docs.map(snapshot=>({...snapshot.data(),id:snapshot.id} as JobPosting));
+                },()=>current===generation),()=>current===generation);
+              if(current!==generation)return;
+              if(snapshot.kind==='missing'){setView('input');}
+              else{
+                const profileData=snapshot.profile,restored=snapshot.results;
+                // Publish profile and matches only after the full validated read.
+                setProfile(profileData);setHasParsedCv(true);setMatches(restored.matches);
+                setSourceWarning([restored.warning,!profileData.hasFetchedJobs&&restored.matches.length?PREFERENCE_REFRESH_NOTICE:null].filter(Boolean).join(' ')||null);
+                if(profileData.hasFetchedJobs||restored.matches.length>0||restored.warning){setHasFetchedJobs(true);setView('dashboard');}
+                else{setView('preferences');}
               }
             } catch (err: any) {
+              if (current !== generation) return;
               console.error("Error loading user data from Firestore on mount/login:", err);
+              setProfile(null);setMatches([]);setHasParsedCv(false);setHasFetchedJobs(false);
+              setRestoreError(err instanceof LegacyProfileError||err?.message===SAVED_HISTORY_LIMIT_ERROR?err.message:ACCOUNT_RESTORE_ERROR);
+              setView("dashboard");
             } finally {
+              if (current === generation) {
               setIsLoading(false);
               setAuthLoading(false);
+              }
             }
           } else {
             setAuthLoading(false);
@@ -4189,22 +3898,20 @@ export default function App() {
         },
         (error) => {
           console.warn("Firebase onAuthStateChanged error (e.g. invalid API key):", error);
-          setAuthLoading(false);
-          setIsLoading(false);
+          generation++;failAuthVerification();
         }
       );
     } catch (err) {
       console.warn("Failed to subscribe to auth state:", err);
-      setAuthLoading(false);
-      setIsLoading(false);
+      generation++;failAuthVerification();
     }
 
-    return () => unsubscribe();
+    return () => { generation++;loginAttempt.current!.invalidate();unsubscribe(); };
   }, []);
 
   useEffect(() => {
     // Safety fallback timeout to prevent infinite spinner if onAuthStateChanged is completely blocked in sandboxed/iframe auth environments
-    if (!authLoading) return;
+    if (!authLoading || user) return;
     
     const safetyTimer = setTimeout(() => {
       if (authLoading) {
@@ -4214,7 +3921,7 @@ export default function App() {
       }
     }, 5000); // 5 seconds safety timeout
     return () => clearTimeout(safetyTimer);
-  }, [authLoading]);
+  }, [authLoading,user]);
 
   useEffect(() => {
     if (!authLoading) {
@@ -4232,27 +3939,16 @@ export default function App() {
     }
   }, [user, authLoading, view]);
 
-  const handleLogin = async () => {
-    try {
-      const loggedInUser = await signInWithGoogle();
-      if (loggedInUser) {
-        setUser(loggedInUser);
-        setView("input");
-      }
-    } catch (e) {
-      console.warn("Google login failed, activating Guest Candidate mode:", e);
-      const guestUser = signInAsGuest();
-      setUser(guestUser);
-      setView("input");
-    }
-  };
+  const handleLogin = () => loginAttempt.current!.run();
 
   const handleLogout = async () => {
+    loginAttempt.current!.invalidate();setLoginBusy(false);
     try {
       await auth.signOut();
       setUser(null);
       setProfile(null);
       setMatches([]);
+      setSourceWarning(null);
       setHasParsedCv(false);
       setLastParsedText(null);
       setParseError(null);
@@ -4273,234 +3969,143 @@ export default function App() {
     }
   };
 
-  // 1. Save parsed profile
-  const saveParsedProfile = async (profileData: UserProfile) => {
-    if (!user?.uid) return;
-    setIsSavingProfile(true);
-    try {
-      await setDoc(doc(db, "profiles", user.uid), profileData);
-      setProfile(profileData);
-      setHasParsedCv(true);
-      trackEvent(user.uid, "profile_parsed_saved", { email: profileData.email });
-    } catch (error: any) {
-      handleFirestoreError(error, OperationType.WRITE, `profiles/${user.uid}`);
-      throw error;
-    } finally {
-      setIsSavingProfile(false);
-    }
+  const readConfirmedProfile=async(uid:string)=>{
+    const snapshot=await getDocFromServer(doc(db,'profiles',uid));
+    if(snapshot.metadata.fromCache||snapshot.metadata.hasPendingWrites)throw Error('Saved profile is not yet confirmed by the server.');
+    return snapshot.exists()?snapshot.data():null;
+  };
+  const reloadSavedProfile=async()=>{
+    if(!user?.uid||profileRecoveryBusy.current)return;profileRecoveryBusy.current=true;const uid=user.uid,generation=accountGeneration.current;setProfileRecovering(true);setProfileRecoveryError(null);
+    try{
+      const saved=await profilePersistence.current.recover(uid,()=>readConfirmedProfile(uid),()=>generation===accountGeneration.current);
+      if(generation!==accountGeneration.current)return;
+      setProfileRecovery(false);setParseError(null);
+      if(saved){setProfile(saved);setHasParsedCv(true);setHasFetchedJobs(!!saved.hasFetchedJobs);setView('preferences');setSourceWarning('Saved profile reloaded. Review your preferences before starting a new search.');}
+      else{setProfile(null);setHasParsedCv(false);setHasFetchedJobs(false);setView('input');}
+    }catch(error){if(generation===accountGeneration.current)setProfileRecoveryError(error instanceof Error?error.message:PROFILE_RECOVERY);}
+    finally{if(generation===accountGeneration.current){profileRecoveryBusy.current=false;setProfileRecovering(false);}}
+  };
+  // Profile saves require a server snapshot before the UI confirms persistence.
+  const saveParsedProfile = async (profileData:UserProfile,generation=accountGeneration.current,check:()=>void=()=>{})=>{
+    check();if(!user?.uid||profileData.userId!==user.uid||generation!==accountGeneration.current)throw Error('Reload your own profile before saving.');
+    const uid=user.uid,operation=profileWriteGuard.current.begin();setIsSavingProfile(true);
+    const current=()=>{try{check();return operation.current()&&generation===accountGeneration.current;}catch{return false;}};
+    try{
+      setProfileRecovery(true);
+      const confirmed=await profilePersistence.current.save(uid,profileData,p=>setDoc(doc(db,'profiles',uid),p,{merge:true}),()=>readConfirmedProfile(uid),current);
+      if(!current())throw Error(PROFILE_RECOVERY);
+      setProfileRecovery(false);setProfile(confirmed);setHasParsedCv(true);trackEvent(uid,'profile_parsed_saved',{email:confirmed.email});
+    }finally{if(generation===accountGeneration.current)setProfileRecovery(profilePersistence.current.required(uid));if(operation.current())setIsSavingProfile(false);operation.finish();}
   };
 
-  // 2. Save preferences
-  const savePreferences = async (updatedProfile: UserProfile) => {
-    if (!user?.uid) return;
-    setIsSavingPreferences(true);
-    try {
-      await setDoc(doc(db, "profiles", user.uid), updatedProfile);
-      setProfile(updatedProfile);
-      setHasFetchedJobs(false);
-      setMatches([]);
-      trackEvent(user.uid, "profile_preferences_saved", { targetCountry: updatedProfile.targetCountry });
-    } catch (error: any) {
-      handleFirestoreError(error, OperationType.WRITE, `profiles/${user.uid}`);
-      throw error;
-    } finally {
-      setIsSavingPreferences(false);
-    }
+  const savePreferences = async (updatedProfile:UserProfile) => {
+    if(!user?.uid)throw Error("Sign in before saving preferences.");
+    if(profilePersistence.current.required(user.uid))throw Error(PROFILE_RECOVERY);
+    const uid=user.uid,generation=accountGeneration.current,operation=profileWriteGuard.current.begin();setIsSavingPreferences(true);
+    try{
+      const saved=await commitPreferenceEdit({userId:uid,input:updatedProfile,isCurrent:()=>operation.current()&&generation===accountGeneration.current,
+        transact:apply=>runTransaction(db,async tx=>{
+          const ref=doc(db,"profiles",uid),snapshot=await tx.get(ref);
+          const {patch,profile}=apply(snapshot.exists()?snapshot.data():undefined);tx.update(ref,patch);return profile;
+        })});
+      setProfile(saved);setHasFetchedJobs(false);setSourceWarning(PREFERENCE_REFRESH_NOTICE);
+      trackEvent(uid,"profile_preferences_saved",{targetCountry:saved.targetCountry});
+    }finally{if(operation.current())setIsSavingPreferences(false);operation.finish();}
   };
 
-  // 3. Save job status change
-  const saveJobStatus = async (jobId: string, status: JobMatch['status']) => {
-    if (!user?.uid) return;
-    setIsSavingJobStatus(true);
-    try {
-      const matchItem = matches.find(m => m.id === jobId);
-      const existingMatchData = matchItem?.matchData || {};
-      const docRef = doc(db, "matches", `${user.uid}_${jobId}`);
-      const appliedAtVal = status === "applied" ? existingMatchData.appliedAt || new Date().toISOString() : existingMatchData.appliedAt || null;
-      
-      const writeData = {
-        ...existingMatchData,
-        userId: user.uid,
-        jobId: jobId,
-        status,
-        appliedAt: appliedAtVal,
-        updatedAt: new Date().toISOString()
-      };
-      
-      await setDoc(docRef, writeData);
-      
-      setMatches(prev => prev.map(m => {
-        if (m.id === jobId) {
-          return {
-            ...m,
-            matchData: {
-              ...m.matchData,
-              status,
-              appliedAt: status === "applied" ? m.matchData.appliedAt || new Date().toISOString() : m.matchData.appliedAt
-            }
-          };
-        }
-        return m;
-      }));
-      
-      trackEvent(user.uid, "status_saved_firestore", { jobId, status });
-    } catch (error: any) {
-      handleFirestoreError(error, OperationType.WRITE, `matches/${user.uid}_${jobId}`);
-      throw error;
-    } finally {
-      setIsSavingJobStatus(false);
-    }
+  const pendingApplicationEdits=React.useRef(new Set<string>());
+  const saveApplicationEdit = async (jobId:string,details:unknown,baseline?:Record<string,string>) => {
+    if(!user?.uid)throw Error("Sign in before saving application details.");
+    const uid=user.uid,generation=accountGeneration.current,key=`${uid}_${jobId}`;
+    if(pendingApplicationEdits.current.has(key))throw Error("An application save is already in progress. Please wait.");
+    pendingApplicationEdits.current.add(key);
+    try{
+      const patch=await commitApplicationEdit({userId:uid,jobId,details,baseline,isCurrent:()=>generation===accountGeneration.current&&auth.currentUser?.uid===uid,
+        transact:makePatch=>runTransaction(db,async tx=>{
+          const ref=doc(db,"matches",key),snapshot=await tx.get(ref);
+          const patch=makePatch(snapshot.exists()?snapshot.data():undefined);
+          tx.update(ref,patch);
+          return patch;
+        })});
+      if(generation!==accountGeneration.current)throw Error("Account changed. Reload your own results before saving.");
+      setMatches(previous=>previous.map(m=>m.id===jobId?{...m,matchData:{...m.matchData,...patch}}:m));
+    }finally{pendingApplicationEdits.current.delete(key);}
   };
+  const saveJobStatus = (jobId: string, status: JobMatch['status'], baseline: ReturnType<typeof applicationBaseline>) =>
+    saveApplicationEdit(jobId, {status}, baseline);
+  const saveApplicationNotes=(jobId:string,details:unknown,baseline?:Record<string,string>)=>saveApplicationEdit(jobId,details,baseline);
 
-  // 4. Save applied job notes
-  const saveApplicationNotes = async (jobId: string, details: any) => {
-    if (!user?.uid) return;
-    setIsSavingNotes(true);
-    try {
-      const matchItem = matches.find(m => m.id === jobId);
-      const existingMatchData = matchItem?.matchData || {};
-      const docRef = doc(db, "matches", `${user.uid}_${jobId}`);
-      
-      const writeData = {
-        ...existingMatchData,
-        userId: user.uid,
-        jobId: jobId,
-        ...details,
-        updatedAt: new Date().toISOString()
-      };
-      
-      await setDoc(docRef, writeData);
-      
-      setMatches(prev => prev.map(m => {
-        if (m.id === jobId) {
-          return {
-            ...m,
-            matchData: {
-              ...m.matchData,
-              ...details
-            }
-          };
-        }
-        return m;
-      }));
-      
-      trackEvent(user.uid, "notes_saved_firestore", { jobId });
-    } catch (error: any) {
-      handleFirestoreError(error, OperationType.WRITE, `matches/${user.uid}_${jobId}`);
-      throw error;
-    } finally {
-      setIsSavingNotes(false);
-    }
-  };
-
-  const handleParseCV = async (text: string, privacy: UserProfile['privacySettings']) => {
-    if (isParsingCv) {
-      console.log("Parse CV Guard: Already parsing");
-      return;
-    }
-    if (hasParsedCv && text === lastParsedText) {
-      console.log("Parse CV Guard: Already parsed this text");
-      setView("preferences");
-      return;
-    }
-    if (!user) {
-      console.log("Parse CV Guard: No user");
-      return;
-    }
-    if (!text.trim()) {
-      console.log("Parse CV Guard: Empty text");
-      return;
-    }
-
-    try {
-      setIsParsingCv(true);
-      setParseError(null);
-      
-      console.log("Starting CV Parse request...");
-      const res = await fetch("/api/parse-cv", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ cvText: text }),
-      });
-      
-      if (!res.ok) {
-        const errorData = await res.json().catch(() => ({}));
-        const msg = errorData.error || `Server error: ${res.status}`;
-        setParseError(msg);
-        throw new Error(msg);
-      }
-
-      const data = await res.json();
-      const newProfile = { 
-        ...data, 
-        userId: user.uid,
-        privacySettings: privacy,
-        hasFetchedJobs: false,
-        updatedAt: new Date().toISOString()
-      };
-      
-      await saveParsedProfile(newProfile);
-      setLastParsedText(text);
-      trackEvent(user.uid, "cv_upload", { confidence: data.parsingConfidence });
-      setView("preferences");
-    } catch (e: any) {
-      console.error("CV Parse Error:", e);
-      setParseError(e.message);
-      throw e;
-    } finally {
-      setIsParsingCv(false);
-    }
+  const handleParseCV = async (text:string,privacy:UserProfile['privacySettings'],operation:CvOperation) => {
+    operation.check();
+    if(user?.uid&&profilePersistence.current.required(user.uid)){setProfileRecovery(true);throw Error(PROFILE_RECOVERY);}
+    if(parseOwner.current?.current())throw Error('CV processing is already in progress. Please wait.');
+    if(!user?.uid)throw Error('Sign in before processing your CV.');
+    cvText(text);if(!privacy.cvProcessingConsent)throw Error('Please agree to CV processing.');
+    if(hasParsedCv&&text===lastParsedText&&JSON.stringify(privacy)===JSON.stringify(profile?.privacySettings)){setView('preferences');return;}
+    const generation=accountGeneration.current,uid=user.uid;parseOwner.current=operation;
+    const current=()=>parseOwner.current===operation&&operation.current()&&generation===accountGeneration.current;
+    const check=()=>{operation.check();if(!current())throw Error('Account or CV request changed. Reload your profile before retrying.');};
+    const cancelled=()=>{if(parseOwner.current===operation){parseOwner.current=null;setIsParsingCv(false);}};
+    operation.signal.addEventListener('abort',cancelled,{once:true});
+    try{
+      setIsParsingCv(true);setParseError(null);
+      const headers=await cvRequestHeaders(user,operation,()=>current()&&auth.currentUser?.uid===uid);
+      const receipt=await readCvReceipt('/api/parse-cv',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({userId:uid,cvText:text,processingConsent:privacy.cvProcessingConsent})},operation);
+      check();const data=parsedCv(receipt);check();
+      const newProfile={...data,userId:uid,privacySettings:privacy,hasFetchedJobs:false,updatedAt:new Date().toISOString()};
+      await saveParsedProfile(newProfile,generation,check);check();
+      setLastParsedText(text);trackEvent(uid,'cv_upload',{confidence:data.parsingConfidence});setView('preferences');
+    }catch(error){if(current())setParseError(error instanceof Error?error.message:'CV processing was not confirmed.');throw error;}
+    finally{operation.signal.removeEventListener('abort',cancelled);if(current())setIsParsingCv(false);if(parseOwner.current===operation)parseOwner.current=null;}
   };
 
   const handleSavePreferences = async (updatedProfile: UserProfile) => {
     await savePreferences(updatedProfile);
   };
 
+  const refreshBusy=React.useRef(false);
   const handleFetchJobs = async () => {
-    if (isFetchingJobs) return;
+    if (refreshBusy.current || isFetchingJobs) return;
     if (!user || !profile) return;
+    if(profilePersistence.current.required(user.uid)){setProfileRecovery(true);return;}
+    const generation=accountGeneration.current;let operation:ReturnType<ReturnType<typeof createProfileWriteGuard>["begin"]>|undefined;
 
     try {
+      operation=profileWriteGuard.current.begin();refreshBusy.current=true;
       setIsFetchingJobs(true);
+      setSourceWarning(null);
       
-      const response = await fetch("/api/fetch-live-jobs", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          profile,
-          userId: user.uid,
-          force: true
-        })
-      });
+      const request = await refreshRequest(user,profile,()=>generation===accountGeneration.current&&!!operation?.current());
+      const response = await fetch("/api/fetch-live-jobs", request);
+      if(response.status===401)throw Error("Your session could not be verified. Sign in again to refresh results.");
+      if(response.status===403)throw Error("This profile belongs to another account. Reload your own profile.");
+      if(response.status===429)throw Error("The daily refresh limit has been reached. Your saved results have not changed. Try again after midnight UTC.");
+      if(response.status===503)throw Error("Live refresh is unavailable. Your saved results have not changed. Please try again later.");
 
-      if (!response.ok) {
-        const errData = await response.json();
-        throw new Error(errData.error || "Failed to scan live jobs from server.");
-      }
+      const { matches: realJobsAndMatches, warning } = await readJobRefresh(response,{userId:user.uid});
 
-      const realJobsAndMatches = await response.json();
-
+      if(generation!==accountGeneration.current||!operation?.current())return;
       const updatedProfile = {
         ...profile,
         hasFetchedJobs: true,
         updatedAt: new Date().toISOString()
       };
       
-      await setDoc(doc(db, "profiles", user.uid), updatedProfile);
+      await updateDoc(doc(db, "profiles", user.uid), {hasFetchedJobs:true,updatedAt:updatedProfile.updatedAt});
+      if(generation!==accountGeneration.current||!operation?.current())return;
       setProfile(updatedProfile);
 
       setMatches(realJobsAndMatches);
+      setSourceWarning(warning);
       setHasFetchedJobs(true);
       setView("dashboard");
       
       trackEvent(user.uid, "jobs_generated", { count: realJobsAndMatches.length });
     } catch (err: any) {
       console.error("Fetch jobs error", err);
-      alert(err.message || "Something went wrong while scanning. Please try again.");
+      if(generation===accountGeneration.current)alert(err.message || "Something went wrong while scanning. Please try again.");
     } finally {
-      setIsFetchingJobs(false);
+      if(operation?.current()){refreshBusy.current=false;setIsFetchingJobs(false);}operation?.finish();
     }
   };
 
@@ -4517,94 +4122,26 @@ export default function App() {
   const [unsavedChanges, setUnsavedChanges] = useState<string[]>([]);
   const [isSyncing, setIsSyncing] = useState(false);
 
-  const handleUpdateStatus = (jobId: string, status: JobMatch['status']) => {
-    saveJobStatus(jobId, status);
-  };
-
-  const handleUpdateDetails = (jobId: string, details: any) => {
-    saveApplicationNotes(jobId, details);
+  const handleUpdateDetails = (jobId: string, details: any,baseline?:Record<string,string>) => {
+    return saveApplicationNotes(jobId, details,baseline);
   };
 
   const handleSyncToCloud = async () => {
     // Kept as compatibility helper, no-op since saves are immediate
   };
 
-  const handleDeleteCV = async () => {
-    if (!confirm("Are you sure you want to delete your uploaded CV?")) return;
-    if (user && profile) {
-      try {
-        const updated = { ...profile, experience: [], skills: [], updatedAt: new Date().toISOString() };
-        await updateDoc(doc(db, "profiles", user.uid), updated);
-        setProfile(updated);
-        alert("CV Data deleted.");
-      } catch (error) {
-        handleFirestoreError(error, OperationType.UPDATE, `profiles/${user.uid}`);
-      }
-    }
-  };
-
-  const handleDeleteProfile = async () => {
-    if (!confirm("Permanently delete your parsed profile? This will reset your matches.")) return;
-    if (user) {
-      try {
-        await deleteDoc(doc(db, "profiles", user.uid));
-        setProfile(null);
-        setMatches([]);
-        setView("hero");
-        alert("Profile deleted.");
-      } catch (error) {
-        handleFirestoreError(error, OperationType.DELETE, `profiles/${user.uid}`);
-      }
-    }
-  };
-
-  const handleDeleteMatches = async () => {
-    if (!confirm("Delete all generated job matches?")) return;
-    if (user) {
-      try {
-        const q = query(
-          collection(db, "matches"), 
-          where("userId", "==", user.uid),
-          where("curationStatus", "==", "approved")
-        );
-        const snap = await getDocs(q);
-        const batch: any[] = [];
-        snap.forEach(d => batch.push(deleteDoc(doc(db, "matches", d.id))));
-        await Promise.all(batch);
-        setMatches([]);
-        alert("Matches deleted.");
-      } catch (error) {
-        handleFirestoreError(error, OperationType.DELETE, "matches");
-      }
-    }
-  };
-
-  const handleDeleteAccount = async () => {
-    if (confirm("Permanently delete your account and ALL data? This cannot be undone.")) {
-      if (user) {
-        try {
-          await deleteDoc(doc(db, "profiles", user.uid));
-          const q = query(collection(db, "matches"), where("userId", "==", user.uid));
-          // Note: Here we might want to delete ALL matches (even pending ones) for account cleanup.
-          // Admin can delete them or we need to allow owner to delete them.
-          // Actually, owner should be able to delete their own matches regardless of status.
-          // Let's check rules.
-          const snap = await getDocs(q);
-          const batch: any[] = [];
-          snap.forEach(d => batch.push(deleteDoc(doc(db, "matches", d.id))));
-          await Promise.all(batch);
-          
-          setProfile(null);
-          setMatches([]);
-          setUser(null);
-          setView("hero");
-          setShowPrivacy(false);
-          await auth.signOut();
-        } catch (error) {
-          handleFirestoreError(error, OperationType.DELETE, "account_cleanup");
-        }
-      }
-    }
+  const handlePrivacySave = async(input:UserProfile['privacySettings'],baseline:UserProfile['privacySettings'])=>{
+    const uid=user?.uid,generation=accountGeneration.current;
+    if(!uid||!profile||profile.userId!==uid||profileRecovery)throw Error(PRIVACY_SAVE_ERROR);
+    const operation=profileWriteGuard.current.begin(),current=()=>operation.current()&&generation===accountGeneration.current&&auth.currentUser?.uid===uid;
+    setProfileRecovery(true);
+    try{
+      const confirmed=await commitPrivacySave({uid,input,baseline,current,
+        transact:apply=>runTransaction(db,async transaction=>{const ref=doc(db,'profiles',uid),snapshot=await transaction.get(ref);const patch=apply(snapshot.exists()?snapshot.data():null);if(patch)transaction.update(ref,patch);}),
+        read:()=>readConfirmedProfile(uid)});
+      if(!current())throw Error(PRIVACY_SAVE_ERROR);
+      setProfile(confirmed);setProfileRecovery(false);
+    }catch{throw Error(PRIVACY_SAVE_ERROR);}finally{operation.finish();}
   };
 
   if (isLoading || authLoading) return (
@@ -4624,10 +4161,19 @@ export default function App() {
         currentView={view} 
         setView={setView} 
         onLogin={handleLogin} 
-        onLogout={handleLogout} 
+        onLogout={handleLogout}
+        loginBusy={loginBusy} 
       />
       
       <main>
+        {user&&profileRecovery&&<ProfileRecoveryNotice busy={profileRecovering} error={profileRecoveryError} onReload={reloadSavedProfile}/>}
+        <AuthEntryNotice error={authError} busy={loginBusy} onReload={()=>window.location.reload()}/>
+        {restoreError && (
+          <div role="alert" className="max-w-2xl mx-auto my-8 p-6 rounded-2xl border border-amber-300 bg-amber-50 text-amber-950">
+            <p>{restoreError}</p>
+            <button onClick={() => window.location.reload()} className="mt-4 px-6 py-3 rounded-xl bg-indigo-700 text-white font-bold">Reload saved results</button>
+          </div>
+        )}
         <AnimatePresence mode="wait">
           {view === "admin" && isAdminUser && (
             <motion.div 
@@ -4652,9 +4198,11 @@ export default function App() {
                     </div>
                     <button 
                       onClick={handleLogin}
+                      disabled={loginBusy}
+                      aria-busy={loginBusy}
                       className="whitespace-nowrap bg-white text-indigo-900 px-8 py-4 rounded-2xl font-bold hover:bg-indigo-50 transition-colors shadow-lg active:scale-95"
                     >
-                      Login with Google
+                      {loginBusy?"Signing in...":"Login with Google"}
                     </button>
                   </div>
                 </div>
@@ -4664,13 +4212,13 @@ export default function App() {
 
           {view === "input" && (
             <motion.div 
-              key="input" 
+              key={`input:${user?.uid||"signed-out"}`} 
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
               className="py-20 px-6"
             >
-              <CVInput onParse={handleParseCV} onTextChange={handleCVTextChange} />
+              <CVInput parseBlocked={profileRecovery} onParse={handleParseCV} onTextChange={handleCVTextChange} />
             </motion.div>
           )}
 
@@ -4697,12 +4245,12 @@ export default function App() {
                   </div>
                 </div>
               ) : (
-                <PreferencesForm profile={profile} onSave={handleApplyPreferences} onFindJobs={handleFetchJobs} setView={setView} />
+                <React.Fragment key={user?.uid}><PreferencesForm profile={profile} onSave={handleApplyPreferences} onFindJobs={handleFetchJobs} setView={setView} /></React.Fragment>
               )}
             </motion.div>
           )}
 
-          {view === "dashboard" && profile && (
+          {view === "dashboard" && profile && !restoreError && (
             <motion.div 
               key="dashboard"
               initial={{ opacity: 0 }}
@@ -4713,8 +4261,9 @@ export default function App() {
                 profile={profile} 
                 matches={matches} 
                 isRefreshing={isFetchingJobs}
+                sourceWarning={sourceWarning}
                 onRefresh={handleRefreshMatches}
-                onUpdateStatus={handleUpdateStatus} 
+                onUpdateStatus={saveJobStatus} 
                 onUpdateDetails={handleUpdateDetails} 
                 unsavedChanges={unsavedChanges}
                 onSyncToCloud={handleSyncToCloud}
@@ -4737,15 +4286,11 @@ export default function App() {
       </footer>
 
       {showPrivacy && (
-        <PrivacyModal 
+        <div key={`${user?.uid||'signed-out'}:${profile?.userId||'no-profile'}`}><PrivacyModal 
           profile={profile}
-          onUpdate={setProfile}
+          onUpdate={handlePrivacySave}
           onClose={() => setShowPrivacy(false)}
-          onDeleteCV={handleDeleteCV}
-          onDeleteProfile={handleDeleteProfile}
-          onDeleteMatches={handleDeleteMatches}
-          onDeleteAccount={handleDeleteAccount}
-        />
+        /></div>
       )}
       {showBetaFeedback && user && (
         <BetaFeedbackModal 

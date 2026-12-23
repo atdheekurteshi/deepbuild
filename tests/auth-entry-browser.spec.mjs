@@ -1,0 +1,7 @@
+import {test,expect} from '@playwright/test';
+// Prepared only: real App with offline Firebase observer/popup fixture.
+for(const viewport of [{width:1280,height:900},{width:390,height:844}]){test.describe(`${viewport.width}px`,()=>{test.use({viewport});test('cancelled Google entry stays signed out and supports explicit retry',async({page})=>{
+ await page.goto(process.env.DEEPBUILD_AUTH_HARNESS_URL||'http://127.0.0.1:4191');await page.getByRole('button',{name:'Login with Google',exact:true}).click();await expect(page.getByRole('alert')).toContainText('remain signed out');await expect(page.getByRole('button',{name:'Login with Google',exact:true})).toBeEnabled();await expect(page.getByText('Guest Candidate',{exact:true})).toHaveCount(0);expect(await page.evaluate(()=>globalThis.__fixturePopupCount)).toBe(1);await page.getByRole('button',{name:'Login with Google',exact:true}).click();expect(await page.evaluate(()=>globalThis.__fixturePopupCount)).toBe(2);
+ });test('verified fixture observer opens intake with consent unchecked',async({page})=>{
+ await page.addInitScript(()=>{globalThis.__fixtureAuthMode='success';});await page.goto(process.env.DEEPBUILD_AUTH_HARNESS_URL||'http://127.0.0.1:4191');await page.getByRole('button',{name:'Login with Google',exact:true}).click();await expect(page.locator('#gdpr-consent')).toBeVisible();await expect(page.locator('#gdpr-consent')).not.toBeChecked();await expect(page.getByText('Guest Candidate',{exact:true})).toHaveCount(0);
+ });});}

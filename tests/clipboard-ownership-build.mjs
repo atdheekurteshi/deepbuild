@@ -1,0 +1,3 @@
+import {build} from 'esbuild';
+const hooks={name:'clipboard-ownership-hooks',setup(b){b.onResolve({filter:/^react$/},()=>({path:'react',namespace:'hooks'}));b.onLoad({filter:/.*/,namespace:'hooks'},()=>({loader:'js',contents:`export const useRef=v=>globalThis.__copyHooks.ref(v);export const useState=v=>globalThis.__copyHooks.state(v);export const useEffect=(f,d)=>globalThis.__copyHooks.effect(f,d);export default {createElement:(type,props,...children)=>({type,props:{...props,children}})};`}));}};
+await build({entryPoints:['tests/clipboard-ownership.test.tsx'],bundle:true,platform:'node',packages:'external',format:'esm',outfile:'.test-build/clipboard-ownership.test.mjs',plugins:[hooks],jsx:'transform'});
