@@ -1,0 +1,3 @@
+import React from 'react';import {createRoot} from 'react-dom/client';import {CVInput} from '../src/App';import {readCvReceipt} from '../src/lib/cvOperation';
+function Harness(){const[shown,setShown]=React.useState(true),[confirmed,setConfirmed]=React.useState(false);return <><button onClick={()=>setShown(v=>!v)}>Toggle CV fixture</button>{confirmed&&<p role="status">Fixture profile confirmed</p>}{shown&&<CVInput onTextChange={()=>{}} onParse={async(text,privacy,operation)=>{await readCvReceipt('/api/parse-cv',{method:'POST',body:JSON.stringify({text,privacy})},operation);operation.check();setConfirmed(true);}}/>}</>;}
+createRoot(document.getElementById('root')!).render(<Harness/>);

@@ -26,6 +26,12 @@ export default defineConfig({
         GEMINI_API_KEY: "test-key",
         GOOGLE_GEMINI_BASE_URL: stubUrl,
         STUB_URL: stubUrl,
+        JOB_LINK_GLOBAL_DAILY_LIMIT: "1000",
+        ...Object.fromEntries(["JOB_REFRESH", "CV_AI", "CV_FILE", "OPTIONAL_AI"].flatMap(name => [
+          [`${name}_ENABLED`, "true"],
+          [`${name}_USER_DAILY_LIMIT`, "20"],
+          [`${name}_GLOBAL_DAILY_LIMIT`, "1000"],
+        ])),
       },
     },
   ],

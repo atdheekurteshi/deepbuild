@@ -1,16 +1,16 @@
 import React, { useId, useState } from "react";
 import { AlertCircle, CheckCircle, Link2, Plus } from "lucide-react";
-import { apiFetch } from "../lib/api";
-import { JobPosting, UserProfile } from "../types";
-
-type AddedJob = JobPosting & { matchData: any };
+import { auth } from "../lib/firebase";
+import { validateRankedResults, type RankedListing } from "../lib/rankedResults";
+import { refreshRequest } from "../lib/refreshRequest";
+import { UserProfile } from "../types";
 
 const inputClass =
   "w-full min-h-[48px] px-4 py-3 bg-gray-50 border border-gray-200 rounded-2xl text-sm font-medium text-gray-900 placeholder:text-gray-500 outline-none focus:ring-2 focus:ring-indigo-500";
 
 const looksLikeLink = (value: string) => /^(https?:\/\/)?[^\s/]+[.:][^\s]+$/i.test(value.trim());
 
-export function AddJobByUrl({ profile, onAdded }: { profile: UserProfile; onAdded: (job: AddedJob) => void }) {
+export function AddJobByUrl({ profile, onAdded }: { profile: UserProfile; onAdded: (job: RankedListing) => void }) {
   const id = useId();
   const [url, setUrl] = useState("");
   const [title, setTitle] = useState("");
@@ -39,24 +39,34 @@ export function AddJobByUrl({ profile, onAdded }: { profile: UserProfile; onAdde
     setIsAdding(true);
     setError(null);
     setAdded(null);
+    const session = auth.currentUser;
+    const isCurrent = () => !!session && auth.currentUser?.uid === session.uid;
     try {
-      const res = await apiFetch("/api/add-job", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url, profile, ...(needsDetails ? { title, company, description } : {}) }),
+      if (!session) throw new Error("Not signed in");
+      const request = await refreshRequest(session, profile, isCurrent);
+      const res = await fetch("/api/add-job", {
+        ...request,
+        body: JSON.stringify({
+          url, profile, userId: session.uid,
+          ...(needsDetails ? { title, company, description } : {}),
+        }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         if (data.code === "needs_details") setNeedsDetails(true);
-        setError(data.error || "We couldn't add this job right now. Please try again in a moment.");
+        setError(res.status === 429
+          ? "You've added as many links as we can read today. Please try again tomorrow."
+          : data.error || "We couldn't add this job right now. Please try again in a moment.");
         return;
       }
-      onAdded(data);
+      if (!isCurrent()) return;
+      const [job] = validateRankedResults([data], session.uid);
+      onAdded(job);
       handleUrlChange("");
-      setAdded(`${data.title} at ${data.company} is now in your list.`);
+      setAdded(`${job.title} at ${job.company} is now in your list.`);
     } catch (err) {
       console.error("Add job error:", err);
-      setError("We couldn't reach the server. Please check your connection and try again.");
+      setError("We couldn't add this job. Please check your connection, or reload the page and try again.");
     } finally {
       setIsAdding(false);
     }

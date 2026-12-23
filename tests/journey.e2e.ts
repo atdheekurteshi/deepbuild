@@ -1,14 +1,15 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, Page, test } from "@playwright/test";
+import { randomUUID } from "crypto";
 
 const STUB = "http://127.0.0.1:4010";
 
-/** Walks a new guest from the landing page to their first job matches. */
+/** Walks a new user from the landing page to their first job matches. */
 async function reachDashboard(page: Page) {
   await page.goto("/");
   await page.getByRole("button", { name: "Start Matching Now" }).click();
-  await expect(page.getByRole("button", { name: "Try it as a guest" })).toBeInViewport();
-  await page.getByRole("button", { name: "Try it as a guest" }).click();
+  await expect(page.getByRole("button", { name: "Login with Google" })).toBeInViewport();
+  await page.evaluate(id => (window as any).__signInTestUser(id), `user-${randomUUID()}`);
   await page.getByPlaceholder("Paste CV text here...").fill("Alex Example. Senior engineer. Skills: TypeScript, React.");
   await page.getByLabel(/I agree that my CV will be processed/).check();
   await page.getByRole("button", { name: "Parse CV" }).click();
@@ -24,7 +25,7 @@ async function addJob(page: Page, url: string) {
   await page.getByRole("button", { name: "Add job" }).click();
 }
 
-test("a guest gets real matches, and they survive a reload", async ({ page }) => {
+test("a new user gets real matches, and they survive a reload", async ({ page }) => {
   await reachDashboard(page);
   await expect(card(page, "Software Engineer 1")).toBeVisible();
   await page.reload();

@@ -10,12 +10,6 @@ function extractMaxSalary(salaryStr: string): number | null {
   return Math.max(...nums);
 }
 
-/** Several different German function words mean German text; single ones also occur in English ("die", "MIT"). */
-function isWrittenInGerman(text: string): boolean {
-  const words = new Set(text.toLowerCase().match(/[a-zäöüß]+/g) || []);
-  return ["der", "die", "das", "und", "ist", "ich", "wir", "mit", "für", "von"].filter(w => words.has(w)).length >= 3;
-}
-
 export function scoreJobMatch(profile: UserProfile, job: JobPosting): JobMatch {
   const reasons: string[] = [];
   const risks: string[] = [];
@@ -95,8 +89,12 @@ export function scoreJobMatch(profile: UserProfile, job: JobPosting): JobMatch {
   const jobText = (job.title + " " + job.description).toLowerCase();
 
   // Rule 5: Required Language Missing
-  const requiresGerman = /deutsch|german/i.test(job.title + " " + job.description) ||
-                         isWrittenInGerman(job.description || "");
+  // Only explicit requirements trigger a hard rejection. Substrings such as
+  // "der" in "developer" and "mit" in "commit" are not language requirements.
+  const germanRequirement = /\b(?:fluent|native|business[- ]fluent)\s+(?:in\s+)?german\b|\bgerman(?:\s+(?:language|skills|proficiency))?\s+(?:is\s+)?(?:required|mandatory|essential)\b|\b(?:sehr gute|fließende|verhandlungssichere)\s+deutschkenntnisse\b|\bdeutschkenntnisse\s+(?:sind\s+)?(?:erforderlich|zwingend|voraussetzung)\b/i;
+  const germanNotRequired = /\bno\s+german\b|\bgerman(?:\s+(?:language|skills|proficiency))?\s+(?:is\s+)?not\s+(?:required|mandatory|essential)\b|\bkeine\s+deutschkenntnisse\b/;
+  const requiresGerman = `${job.title}. ${job.description}`.toLowerCase().split(/[.!?;\n]+/)
+    .some(sentence => !germanNotRequired.test(sentence) && germanRequirement.test(sentence));
   const candidateSpeaksGerman = (profile.languages || []).some(l => /german|deutsch/i.test(l));
   if (requiresGerman && !candidateSpeaksGerman) {
     return {
@@ -163,11 +161,11 @@ export function scoreJobMatch(profile: UserProfile, job: JobPosting): JobMatch {
 
   // Rule 8: Must-have skill missing from job title
   const titleSkills = ["react", "vue", "angular", "node", "python", "java", "rust", "go", "golang", "c#", "c++", "ruby", "rails", "php", "typescript", "javascript", "swift", "kotlin", "ios", "android", "aws", "kubernetes", "docker"];
-  const missingMustHaveSkill = titleSkills.find(s => 
-    // Not \b: "c++" and "c#" end in symbols, which would crash the pattern or never match.
-    new RegExp(`(?<![\\w])${s.replace(/\+/g, "\\+")}(?![\\w+#])`, 'i').test(job.title) &&
-    !(profile.skills || []).some(ps => ps.toLowerCase().includes(s))
-  );
+  const missingMustHaveSkill = titleSkills.find(s => {
+    const literal = s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp(`(?:^|[^a-z0-9+#])${literal}(?=$|[^a-z0-9+#])`, 'i').test(job.title) &&
+      !(profile.skills || []).some(ps => ps.toLowerCase().includes(s));
+  });
   if (missingMustHaveSkill) {
     return {
       userId: profile.userId,

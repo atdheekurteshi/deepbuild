@@ -2,9 +2,10 @@ import { expect, test } from "@playwright/test";
 import dns from "dns";
 import { extractStructuredJob, processManualJobUrl } from "../server/jobSources/manualSources";
 import { scoreJobMatch } from "../server/jobSources/matchingEngine";
-import { keepUserProgress } from "../server/jobSources/mergeMatches";
 import { normalizeJob } from "../server/jobSources/normalizeJob";
 import { fetchPublicPage, isPublicAddress, parsePublicUrl } from "../server/jobSources/safeFetch";
+import { validateRankedResults, validListing } from "../src/lib/rankedResults";
+import { keepTrackedResults } from "../src/lib/keepTrackedResults";
 
 test.beforeEach(() => {
   delete process.env.FIREBASE_AUTH_EMULATOR_HOST;
@@ -64,18 +65,13 @@ test("structured job data is read, and broken data is ignored", () => {
   expect(extractStructuredJob("<p>Nothing here</p>")).toEqual({});
 });
 
-test("a new scan keeps what the user recorded", () => {
-  const fresh = { score: 70, status: "new", curationStatus: "pending", createdAt: "now" };
-  expect(keepUserProgress(fresh, undefined)).toEqual(fresh);
-  expect(keepUserProgress(fresh, { score: 50, status: "applied", notes: "Called", curationStatus: "approved", createdAt: "before" }))
-    .toEqual({ score: 70, status: "applied", notes: "Called", curationStatus: "approved", createdAt: "before" });
-});
-
-test("only German text requires German", () => {
-  const profile: any = { userId: "u", skills: ["React"], languages: ["English"], seniority: "mid", preferredTitles: [] };
-  const job = (description: string) => normalizeJob({ title: "Engineer", company: "ACME", applyUrl: "https://a.at/1", description }, "x", "manual");
-  expect(scoreJobMatch(profile, job("Work with React, which you own under the lead. Die-hard MIT fans welcome.")).score).toBeGreaterThan(0);
-  expect(scoreJobMatch(profile, job("Wir suchen dich für das Team und die Entwicklung mit React.")).score).toBe(0);
+test("a new scan keeps tracked jobs and drops untouched ones", () => {
+  const job = (id: string, status: string, score: number) => ({ id, matchData: { status, score } }) as any;
+  const kept = keepTrackedResults(
+    [job("applied", "applied", 90), job("old", "new", 80), job("both", "saved", 10)],
+    [job("both", "saved", 50), job("fresh", "new", 60)],
+  );
+  expect(kept.map(j => [j.id, j.matchData.score])).toEqual([["applied", 90], ["fresh", 60], ["both", 50]]);
 });
 
 test("a skill named in the title must be in the profile, including C++ and C#", () => {
@@ -89,6 +85,16 @@ test("a skill named in the title must be in the profile, including C++ and C#", 
   }
   expect(score("JavaScript Developer", ["JavaScript"])).toBeGreaterThan(0);
   expect(score("Accountant", ["Excel"])).toBeGreaterThan(0);
+});
+
+test("jobs from every source pass the check that guards saved results", () => {
+  const profile: any = { userId: "u", skills: ["React"], languages: ["English"], seniority: "mid", preferredTitles: [] };
+  for (const source of ["greenhouse", "lever", "ashby", "structured_data", "direct_page", "manual"]) {
+    const job = normalizeJob({ id: 1, title: "Engineer", company: "ACME", applyUrl: "https://a.at/1" }, "acme", source);
+    expect(validateRankedResults([{ ...job, matchData: scoreJobMatch(profile, job) }], "u"), source).toHaveLength(1);
+    // Jobs saved by earlier versions stored the source name itself.
+    expect(validListing({ ...job, sourceType: source }), source).toBe(true);
+  }
 });
 
 test("job ids are always safe to use as document ids", () => {

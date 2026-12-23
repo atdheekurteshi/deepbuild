@@ -39,7 +39,7 @@ app.get("/jobs/blocked", (_req, res) => { res.status(403).send("Forbidden"); });
 app.post(/generateContent/, (req, res) => {
   const prompt = JSON.stringify(req.body);
   let answer: unknown = [];
-  if (prompt.includes("expert CV parser")) {
+  if (prompt.includes("present in this CV")) {
     answer = {
       fullName: "Alex Example", email: "alex@example.com", seniority: "senior",
       skills: ["TypeScript", "React"], languages: ["English"], locationPreference: "Vienna",
