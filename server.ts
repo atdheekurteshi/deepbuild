@@ -7,11 +7,12 @@ import {JOB_RESULT_KIND_HEADER,SAVED_CACHE_KIND} from './src/lib/jobResultContra
 import {SAVED_RESULTS_HEADER} from './src/lib/savedResults';
 import {persistRefreshedMatches} from './server/persistRefreshedMatches';
 import {refreshLimits,requireRefreshBudget,firestoreRefreshReservation} from './server/refreshBudget';
-import {requireRefreshOwner} from './server/refreshAuth';
+import {reserveWithGuestShare} from './server/guestBudget';
+import {deleteAccount,deleteExpiredAccounts} from './server/accountData';
+import {requireRefreshOwner,requireSignedIn} from './server/refreshAuth';
 import { collectProviderDiagnostics, PROVIDER_SUMMARY_HEADER } from "./server/jobSources/providerDiagnostics";
 import express from "express";
 import path from "path";
-import { createServer as createViteServer } from "vite";
 import { GoogleGenAI } from "@google/genai";
 import dotenv from "dotenv";
 import { App, getApps, initializeApp } from "firebase-admin/app";
@@ -113,10 +114,36 @@ async function extractJobWithAI(pageText: string): Promise<JobDetails> {
   return jsonMatch ? JSON.parse(jsonMatch[0]) : {};
 }
 
+const isGuest = async (uid: string) => (await getAuth(adminApp).getUser(uid)).providerData.length === 0;
+const reserveUsage = (collection: string) => reserveWithGuestShare(isGuest,
+  (uid, limits) => firestoreRefreshReservation(fb, () => new Date(), `${collection}Guests`)(uid, limits),
+  (uid, limits) => firestoreRefreshReservation(fb, () => new Date(), collection)(uid, limits));
+
+/** Cloud servers sleep between visits, so incoming requests start the daily clean-up instead of a timer. */
+let nextCleanUp = 0;
+function cleanUpDaily() {
+  if (!fb || !adminApp || Date.now() < nextCleanUp) return;
+  nextCleanUp = Date.now() + 60 * 60 * 1000;
+  deleteExpiredAccounts(fb, getAuth(adminApp))
+    .then(deleted => deleted && console.log(`Daily clean-up: deleted ${deleted.length} expired accounts.`))
+    .catch(error => console.error("Daily clean-up failed. It is tried again in an hour.", error));
+}
+
+// Google's client library can reject outside of the call that failed, for example without
+// credentials. That must not take the whole app down.
+process.on("unhandledRejection", error => console.error("Unhandled rejection:", error));
+
 async function startServer() {
   const app = express();
-  const PORT = 3000;
+  const PORT = Number(process.env.PORT) || 3000;
 
+  app.disable("x-powered-by");
+  app.use((_req, res, next) => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+    if (process.env.NODE_ENV === "production") cleanUpDaily();
+    next();
+  });
   app.use(express.json());
 
   // Source initialization is lazy, behind authenticated refresh and budget gates.
@@ -126,7 +153,7 @@ async function startServer() {
     enabled:()=>mode==='file'||!!process.env.GEMINI_API_KEY?.trim(),
     limits:()=>cvLimits(process.env,mode),
     verify:token=>{if(!adminApp)return Promise.reject(Error('Authentication unavailable'));return getAuth(adminApp).verifyIdToken(token,true);},
-    reserve:(uid,limits)=>firestoreRefreshReservation(fb,()=>new Date(),mode==='parse'?'cvParseUsage':'cvExtractUsage')(uid,limits),
+    reserve:(uid,limits)=>reserveUsage(mode==='parse'?'cvParseUsage':'cvExtractUsage')(uid,limits),
   });
   registerCvRoutes(app,{
     parseAccess:cvGuard('parse'),fileAccess:cvGuard('file'),
@@ -145,7 +172,7 @@ async function startServer() {
     verify:token=>{if(!adminApp)return Promise.reject(Error('Authentication unavailable'));return getAuth(adminApp).verifyIdToken(token,true);},
     readProfile:async uid=>{const snapshot=await fb.collection('profiles').doc(uid).get();return snapshot.exists?snapshot.data():null;},
     limits:()=>optionalAiLimits(process.env),
-    reserve:(uid,limits)=>firestoreRefreshReservation(fb,()=>new Date(),'optionalAiUsage')(uid,limits),
+    reserve:(uid,limits)=>reserveUsage('optionalAiUsage')(uid,limits),
   });
   app.post("/api/match-jobs", ...optionalGuard, async (req, res) => {
     try {
@@ -203,7 +230,7 @@ async function startServer() {
       const matches = JSON.parse(jsonMatch[0]);
       res.json(matches);
     } catch (error: any) {
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: "The job scan failed. Your saved results have not changed." });
     }
   });
 
@@ -369,6 +396,19 @@ async function startServer() {
     }
   });
 
+  app.delete("/api/account", requireSignedIn(token => {
+    if(!adminApp) return Promise.reject(new Error("Authentication unavailable"));
+    return getAuth(adminApp).verifyIdToken(token,true);
+  }), async (_req, res) => {
+    try {
+      await deleteAccount(fb, getAuth(adminApp), res.locals.uid);
+      res.json({ deleted: true });
+    } catch (error) {
+      console.error("Account deletion failed:", error);
+      res.status(500).json({ error: "We couldn't delete everything. Please try again in a moment." });
+    }
+  });
+
   // Reading a pasted link costs nothing, so it is on by default with a daily cap.
   // Reading a page with AI also needs the optional AI budget.
   app.post("/api/add-job", requireRefreshOwner(token => {
@@ -380,14 +420,14 @@ async function startServer() {
       JOB_REFRESH_USER_DAILY_LIMIT: process.env.JOB_LINK_USER_DAILY_LIMIT || "20",
       JOB_REFRESH_GLOBAL_DAILY_LIMIT: process.env.JOB_LINK_GLOBAL_DAILY_LIMIT || "1000",
     }),
-    reserve: (uid, limits) => firestoreRefreshReservation(fb, () => new Date(), "jobLinkUsage")(uid, limits),
+    reserve: (uid, limits) => reserveUsage("jobLinkUsage")(uid, limits),
   }), async (req, res) => {
     try {
       const { url, title, company, description, profile, userId } = req.body;
       const readWithAI = async (pageText: string): Promise<JobDetails> => {
         const limits = optionalAiLimits(process.env);
         if (!limits || !process.env.GEMINI_API_KEY?.trim()) return {};
-        const allowed = await firestoreRefreshReservation(fb, () => new Date(), "optionalAiUsage")(userId, limits);
+        const allowed = await reserveUsage("optionalAiUsage")(userId, limits);
         return allowed ? extractJobWithAI(pageText) : {};
       };
       const job = await processManualJobUrl(url, userId, { title, company, description }, readWithAI);
@@ -420,7 +460,7 @@ async function startServer() {
     return getAuth(adminApp).verifyIdToken(token,true);
   }), consentGuard, requireRefreshBudget({
     limits:()=>refreshLimits(process.env),
-    reserve:(uid,limits)=>firestoreRefreshReservation(fb)(uid,limits),
+    reserve:(uid,limits)=>reserveUsage('jobRefreshUsage')(uid,limits),
   }), async (req, res) => {
     const fetchId = Math.random().toString(36).substring(7);
     res.setHeader(PROVIDER_SUMMARY_HEADER, JSON.stringify({
@@ -557,12 +597,13 @@ async function startServer() {
       res.json(persisted);
     } catch (error: any) {
       console.error(`[Fetch ${fetchId}] Fatal error:`, error);
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: "The job scan failed. Your saved results have not changed." });
     }
   });
 
   // Vite middleware for development
   if (process.env.NODE_ENV !== "production") {
+    const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: "spa",
@@ -570,7 +611,9 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distPath = path.join(process.cwd(), "dist");
-    app.use(express.static(distPath));
+    // File names in assets/ change with their content, so browsers can keep them.
+    app.use("/assets", express.static(path.join(distPath, "assets"), { immutable: true, maxAge: "1y", fallthrough: false }));
+    // Nothing else in dist is public: it also holds the compiled server.
     app.get("*", (req, res) => {
       res.sendFile(path.join(distPath, "index.html"));
     });

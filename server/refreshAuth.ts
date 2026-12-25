@@ -21,3 +21,16 @@ export function requireRefreshOwner(verify:(token:string)=>Promise<{uid:string}>
   next();
  };
 }
+
+/** Puts the verified user id in `res.locals.uid`, for requests that carry no profile. */
+export function requireSignedIn(verify:(token:string)=>Promise<{uid:string}>):RequestHandler {
+ return async(req,res,next)=>{
+  res.setHeader('Cache-Control','no-store');
+  const token=/^Bearer ([^\s]{1,8192})$/i.exec(req.headers.authorization??'')?.[1];
+  try{
+   if(!token)throw Error('Missing token');
+   res.locals.uid=(await verify(token)).uid;
+  }catch{return res.status(401).json({error:'Your session could not be verified. Sign in again and retry.'});}
+  next();
+ };
+}
