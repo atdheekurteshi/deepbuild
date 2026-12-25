@@ -51,8 +51,10 @@ service cloud.firestore {
     match /profiles/{userId} {
       allow get: if isOwner(userId) || (isAdmin() && existing().privacySettings.supportAccessGranted == true);
       allow list: if isAdmin() && resource.data.privacySettings.supportAccessGranted == true;
-      allow create: if isOwner(userId) && isValidProfile(incoming());
-      allow update: if (isOwner(userId) || (isAdmin() && existing().privacySettings.supportAccessGranted == true)) && isValidProfile(incoming()) && (
+      allow create: if isOwner(userId) && isValidProfile(incoming())
+          && incoming().privacySettings.cvProcessingConsent == true;
+      // Users can withdraw their consent, so an update must also accept "false".
+      allow update: if isOwner(userId) && isValidProfile(incoming()) && (
         incoming().diff(existing()).affectedKeys().hasOnly([
           'fullName', 'email', 'seniority', 'skills', 'languages', 
           'locationPreference', 'salaryExpectation', 'experience', 
@@ -69,7 +71,7 @@ service cloud.firestore {
         return data.userId == request.auth.uid
           && data.fullName is string && data.fullName.size() <= 200
           && data.updatedAt is string
-          && data.privacySettings.cvProcessingConsent == true;
+          && data.privacySettings.cvProcessingConsent is bool;
       }
     }
 
@@ -81,16 +83,9 @@ service cloud.firestore {
 
     // Matches
     match /matches/{matchId} {
-      allow list: if isSignedIn() && (
-        resource.data.userId == request.auth.uid || 
-        isAdmin()
-      );
-      allow get: if isSignedIn() && (
-        resource.data.userId == request.auth.uid || 
-        isAdmin()
-      );
+      allow read: if isSignedIn() && resource.data.userId == request.auth.uid;
       allow create: if isSignedIn() && incoming().userId == request.auth.uid && isValidMatch(incoming());
-      allow update: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin()) && isValidMatch(incoming()) && (
+      allow update: if isSignedIn() && existing().userId == request.auth.uid && isValidMatch(incoming()) && (
         incoming().diff(existing()).affectedKeys().hasOnly([
           'userId', 'jobId', 'score', 'manualScore', 'explanation', 'breakdown',
           'reasons', 'risks', 'recommendedAction', 'status', 'appliedAt', 'cvVersionUsed',
@@ -99,7 +94,7 @@ service cloud.firestore {
         ])
       );
 
-      allow delete: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow delete: if isSignedIn() && existing().userId == request.auth.uid;
 
       function isValidMatch(data) {
         return data.userId == request.auth.uid
@@ -110,8 +105,7 @@ service cloud.firestore {
 
     // Artifacts
     match /artifacts/{artifactId} {
-      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
-      allow get: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow read: if isSignedIn() && resource.data.userId == request.auth.uid;
       allow create: if isSignedIn() && incoming().userId == request.auth.uid && isValidArtifact(incoming());
 
       function isValidArtifact(data) {
@@ -126,7 +120,12 @@ service cloud.firestore {
     match /feedback/{feedbackId} {
       allow list: if isAdmin();
       allow get: if isAdmin();
-      allow create: if isSignedIn() && incoming().userId == request.auth.uid;
+      allow create: if isSignedIn() && incoming().userId == request.auth.uid
+        && incoming().keys().hasOnly(['userId', 'jobId', 'category', 'comment', 'createdAt'])
+        && incoming().jobId is string && incoming().jobId.size() <= 1500
+        && incoming().category in ['broken_link', 'bad_match', 'duplicate', 'other']
+        && incoming().comment is string && incoming().comment.size() <= 2000
+        && incoming().createdAt is string && incoming().createdAt.size() <= 30;
     }
 
     // Analytics
@@ -138,7 +137,14 @@ service cloud.firestore {
     // Beta Feedback
     match /beta_feedback/{feedbackId} {
       allow list: if isAdmin();
-      allow create: if isSignedIn() && incoming().userId == request.auth.uid;
+      allow create: if isSignedIn() && incoming().userId == request.auth.uid
+        && incoming().keys().hasOnly(['userId', 'relevantRatio', 'linksReal', 'applyCount', 'wouldPay', 'targetPrice', 'missingFeatures', 'createdAt'])
+        && incoming().relevantRatio in ['mostly', 'some', 'none']
+        && incoming().linksReal is bool && incoming().wouldPay is bool
+        && incoming().applyCount is int && incoming().applyCount >= 0 && incoming().applyCount <= 1000
+        && incoming().targetPrice is string && incoming().targetPrice.size() <= 200
+        && incoming().missingFeatures is string && incoming().missingFeatures.size() <= 2000
+        && incoming().createdAt is string && incoming().createdAt.size() <= 30;
     }
   }
 }

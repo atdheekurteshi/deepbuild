@@ -1,5 +1,5 @@
 import { initializeApp } from "firebase/app";
-import { connectAuthEmulator, getAuth, GoogleAuthProvider, signInWithCredential, signInWithPopup } from "firebase/auth";
+import { connectAuthEmulator, getAuth, GoogleAuthProvider, signInAnonymously, signInWithCredential, signInWithPopup } from "firebase/auth";
 import { connectFirestoreEmulator, getFirestore } from "firebase/firestore";
 import firebaseConfig from "../../firebase-applet-config.json";
 
@@ -11,6 +11,12 @@ export const googleProvider = new GoogleAuthProvider();
 
 export async function signInWithGoogle() {
   const result = await signInWithPopup(auth, googleProvider);
+  return result.user;
+}
+
+/** Guests get a real Firebase account without a login, so the same access rules protect their data. */
+export async function signInAsGuest() {
+  const result = await signInAnonymously(auth);
   return result.user;
 }
 

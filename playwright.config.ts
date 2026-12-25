@@ -13,6 +13,7 @@ export default defineConfig({
   use: { baseURL: "http://127.0.0.1:3000", trace: "retain-on-failure" },
   projects: [
     { name: "unit", testMatch: /.*\.unit\.ts/ },
+    { name: "server", testMatch: /.*\.server\.ts/ },
     { name: "desktop", testMatch: /.*\.e2e\.ts/, use: devices["Desktop Chrome"] },
     { name: "mobile", testMatch: /.*\.e2e\.ts/, use: devices["Pixel 7"] },
   ],

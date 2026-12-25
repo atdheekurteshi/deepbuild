@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
+import { reserveWithGuestShare } from "../server/guestBudget";
 import dns from "dns";
-import { extractStructuredJob, processManualJobUrl } from "../server/jobSources/manualSources";
+import { extractPageText, extractStructuredJob, processManualJobUrl } from "../server/jobSources/manualSources";
 import { scoreJobMatch } from "../server/jobSources/matchingEngine";
 import { normalizeJob } from "../server/jobSources/normalizeJob";
 import { fetchPublicPage, isPublicAddress, parsePublicUrl } from "../server/jobSources/safeFetch";
@@ -102,4 +103,26 @@ test("job ids are always safe to use as document ids", () => {
   expect(id({ id: "https://a.at/jobs/1" })).toMatch(/^[a-f0-9]{32}$/);
   expect(id({ id: "https://a.at/jobs/1" })).not.toBe(id({ id: "https://a.at/jobs/2" }));
   expect(id({ id: 42 })).toBe("StructuredData_42");
+});
+
+test("page text leaves out scripts and menus, and extreme nesting is refused quickly", () => {
+  expect(extractPageText("<title>Jobs</title><nav>Menu</nav><ul><li>Baker &amp; Cook<li>Vienna</ul><script>hidden()</script>"))
+    .toBe("Jobs Baker & Cook Vienna");
+  const started = Date.now();
+  expect(() => extractPageText("<div>".repeat(500_000))).toThrow("nested too deeply");
+  expect(Date.now() - started).toBeLessThan(1000);
+});
+
+test("guests can only use half of a daily total", async () => {
+  const pools: Record<string, number> = { guests: 0, everyone: 0 };
+  const pool = (name: string) => async (_uid: string, limits: { global: number }) => {
+    if (pools[name] >= limits.global) return false;
+    pools[name]++;
+    return true;
+  };
+  const reserve = reserveWithGuestShare(async uid => uid.startsWith("guest"), pool("guests"), pool("everyone"));
+  const limits = { user: 20, global: 4 };
+  const results = [];
+  for (const uid of ["guest1", "guest2", "guest3", "user1", "user2", "user3"]) results.push(await reserve(uid, limits));
+  expect(results).toEqual([true, true, false, true, true, false]);
 });

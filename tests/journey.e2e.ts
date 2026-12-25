@@ -1,21 +1,51 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, Page, test } from "@playwright/test";
 import { randomUUID } from "crypto";
+import { deleteApp, initializeApp } from "firebase-admin/app";
+import { getAuth } from "firebase-admin/auth";
+import { getFirestore } from "firebase-admin/firestore";
+import firebaseConfig from "../firebase-applet-config.json" with { type: "json" };
 
 const STUB = "http://127.0.0.1:4010";
+const app = initializeApp({ projectId: firebaseConfig.projectId }, "journeys");
+const auth = getAuth(app);
+const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+test.afterAll(() => deleteApp(app));
 
-/** Walks a new user from the landing page to their first job matches. */
-async function reachDashboard(page: Page) {
+async function signIn(page: Page) {
   await page.goto("/");
   await page.getByRole("button", { name: "Start Matching Now" }).click();
   await expect(page.getByRole("button", { name: "Login with Google" })).toBeInViewport();
-  await page.evaluate(id => (window as any).__signInTestUser(id), `user-${randomUUID()}`);
+  return page.evaluate(async id => (await (window as any).__signInTestUser(id)).user.uid as string, `user-${randomUUID()}`);
+}
+
+async function signInAsGuest(page: Page) {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Try it as a guest" }).click();
+  await expect(page.getByPlaceholder("Paste CV text here...")).toBeVisible();
+  return (await auth.listUsers()).users.filter(user => !user.providerData.length)
+    .sort((a, b) => Date.parse(b.metadata.creationTime) - Date.parse(a.metadata.creationTime))[0].uid;
+}
+
+/** Walks a new user from the landing page to their first job matches. */
+async function reachDashboard(page: Page, start = signIn) {
+  const uid = await start(page);
   await page.getByPlaceholder("Paste CV text here...").fill("Alex Example. Senior engineer. Skills: TypeScript, React.");
   await page.getByLabel(/I agree that my CV will be processed/).check();
   await page.getByRole("button", { name: "Parse CV" }).click();
   await page.getByRole("button", { name: "Save Preferences" }).click();
   await page.getByRole("button", { name: "Find My Jobs" }).click();
   await expect(page.getByRole("heading", { name: "Career Dashboard" })).toBeVisible();
+  return uid;
+}
+
+/** Fails on any accessibility problem, once fade-in animations are over. */
+async function expectAccessible(page: Page, selector = "body") {
+  await page.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== "running"
+    || animation.effect?.getComputedTiming().iterations === Infinity));
+  await page.waitForFunction(() => [...document.querySelectorAll<HTMLElement>("[style*='opacity']")].every(el => el.style.opacity === "1"));
+  const { violations } = await new AxeBuilder({ page }).include(selector).analyze();
+  expect(violations.map(({ id, nodes }) => ({ id, nodes: nodes.map(node => `${node.target} ${node.any[0]?.message ?? ""}`) }))).toEqual([]);
 }
 
 const card = (page: Page, title: string) => page.getByRole("heading", { name: title, exact: true });
@@ -100,22 +130,132 @@ test("a link that isn't a web page gets a friendly message", async ({ page }) =>
 
 test("adding a job is accessible, including its error state", async ({ page }) => {
   await reachDashboard(page);
-  const section = "section:has(> form)";
-  // The dashboard fades in, and half-faded text would be measured as low contrast.
-  await page.waitForFunction(selector => {
-    for (let el = document.querySelector(selector); el; el = el.parentElement) {
-      if (getComputedStyle(el).opacity !== "1") return false;
-    }
-    return true;
-  }, section);
-  expect((await new AxeBuilder({ page }).include(section).analyze()).violations).toEqual([]);
   await addJob(page, `${STUB}/jobs/blocked`);
   await expect(page.getByRole("alert")).toBeVisible();
-  expect((await new AxeBuilder({ page }).include(section).analyze()).violations).toEqual([]);
+  await expectAccessible(page, "section:has(> form)");
+});
+
+test("a guest can use the app, and leaving deletes their data", async ({ page }) => {
+  const uid = await reachDashboard(page, signInAsGuest);
+  await expect(card(page, "Software Engineer 1")).toBeVisible();
+  await page.reload();
+  await expect(card(page, "Software Engineer 1")).toBeVisible();
+  expect((await db.doc(`profiles/${uid}`).get()).exists).toBe(true);
+
+  await page.getByRole("button", { name: "Sign Out" }).click();
+  await page.getByRole("button", { name: "Stay" }).click();
+  await expect(card(page, "Software Engineer 1")).toBeVisible();
+  await page.getByRole("button", { name: "Sign Out" }).click();
+  await expectAccessible(page);
+  await page.getByRole("button", { name: "Delete and leave" }).click();
+
+  await expect(page.getByText("Your account and data were deleted.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Login with Google" })).toBeVisible();
+  expect((await db.doc(`profiles/${uid}`).get()).exists).toBe(false);
+  expect((await db.collection("matches").where("userId", "==", uid).get()).size).toBe(0);
+  await expect(auth.getUser(uid)).rejects.toMatchObject({ code: "auth/user-not-found" });
+});
+
+test("a user can withdraw consent, change retention and then delete everything", async ({ page }) => {
+  const uid = await reachDashboard(page);
+  const openPrivacy = () => page.getByRole("button", { name: "GDPR & Privacy" }).click();
+  await openPrivacy();
+  await expectAccessible(page);
+  await page.getByLabel("CV processing consent").uncheck();
+  await page.getByLabel("Data retention preference").selectOption("90");
+  await page.getByRole("button", { name: "Save Preferences" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect((await db.doc(`profiles/${uid}`).get()).get("privacySettings")).toMatchObject({ cvProcessingConsent: false, dataRetentionDays: 90 });
+
+  // Deletion must be reported as failed when it fails, and work on the next try.
+  await openPrivacy();
+  await page.getByRole("button", { name: "Delete my account" }).click();
+  await page.route("**/api/account", route => route.abort(), { times: 1 });
+  await page.getByRole("button", { name: "Delete everything" }).click();
+  await expect(page.getByRole("alert")).toContainText("We couldn't reach the server");
+  await page.getByRole("button", { name: "Delete everything" }).click();
+  await expect(page.getByText("Your account and data were deleted.")).toBeVisible();
+  expect((await db.doc(`profiles/${uid}`).get()).exists).toBe(false);
+});
+
+test("an admin sees feedback and reports, and manages job sources", async ({ page }) => {
+  const uid = await signIn(page);
+  const comment = `More Swiss jobs please ${uid}`;
+  await page.getByRole("button", { name: "Feedback" }).click();
+  await page.getByText("Mostly", { exact: true }).click();
+  await page.getByText("Yes", { exact: true }).click();
+  await page.getByLabel("What price feels fair?").fill("€10 a month");
+  await page.getByLabel("What was missing?").fill(comment);
+  await expectAccessible(page);
+  await page.getByRole("button", { name: "Send feedback" }).click();
+  await expect(page.getByRole("status")).toContainText("Thank you");
+  await page.getByRole("button", { name: "Close" }).click();
+  await expect(page.getByRole("button", { name: "Admin" })).toHaveCount(0);
+
+  await db.doc(`admins/${uid}`).set({});
+  await page.reload();
+  await page.getByRole("button", { name: "Admin" }).click();
+  await expect(page.getByText(comment)).toBeVisible();
+  await expectAccessible(page);
+
+  await page.getByRole("button", { name: /Job sources/ }).click();
+  await page.getByRole("button", { name: "Add source" }).click();
+  await page.getByLabel("Company", { exact: true }).fill(uid);
+  await page.getByLabel("Career page", { exact: true }).fill("https://example.com/careers");
+  await page.getByLabel("Company id in that system").fill("example");
+  await page.getByLabel("Include in job scans").uncheck();
+  await expectAccessible(page);
+  await page.getByRole("button", { name: "Save source" }).click();
+  await expect(page.getByText(uid, { exact: true })).toBeVisible();
+  await expectAccessible(page);
+  await page.getByRole("button", { name: `Delete ${uid}` }).click();
+  await page.getByRole("button", { name: `Confirm deleting ${uid}` }).click();
+  await expect(page.getByText(uid, { exact: true })).toHaveCount(0);
+
+  await page.getByRole("button", { name: /Reported jobs/ }).click();
+  await page.getByRole("button", { name: /Users who allowed support/ }).click();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("reporting a job confirms that the report was sent", async ({ page }) => {
+  const uid = await reachDashboard(page);
+  const messages: string[] = [];
+  page.on("dialog", dialog => { messages.push(dialog.message()); void dialog.accept("The link is broken"); });
+  await page.getByRole("button", { name: "Report Issue" }).first().click();
+  await expect.poll(() => messages.at(-1)).toContain("Your report was sent");
+  const reports = await db.collection("feedback").where("userId", "==", uid).get();
+  expect(reports.docs.map(entry => entry.get("category"))).toEqual(["broken_link"]);
+});
+
+test("every main screen is accessible", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: "Try it as a guest" })).toBeVisible();
+  await expectAccessible(page);
+  await page.getByRole("button", { name: "Terms" }).click();
+  await expect(page.getByRole("dialog", { name: "Terms of use" })).toBeVisible();
+  await expectAccessible(page);
+  await page.getByRole("button", { name: "Close" }).click();
+
+  await signIn(page);
+  await expect(page.getByPlaceholder("Paste CV text here...")).toBeVisible();
+  await expectAccessible(page);
+  await page.getByPlaceholder("Paste CV text here...").fill("Alex Example. Senior engineer. Skills: TypeScript, React.");
+  await expectAccessible(page);
+  await page.getByLabel(/I agree that my CV will be processed/).check();
+  await page.getByRole("button", { name: "Parse CV" }).click();
+  await expect(page.getByRole("button", { name: "Save Preferences" })).toBeVisible();
+  await expectAccessible(page);
+  await page.getByRole("button", { name: "Save Preferences" }).click();
+  await page.getByRole("button", { name: "Find My Jobs" }).click();
+  await expect(card(page, "Software Engineer 1")).toBeVisible();
+  await expectAccessible(page);
+  await page.getByRole("button", { name: "Application Tracker" }).click();
+  await expectAccessible(page);
 });
 
 test("the API refuses callers who aren't signed in", async ({ request }) => {
   for (const path of ["add-job", "fetch-live-jobs", "parse-cv"]) {
     expect((await request.post(`/api/${path}`, { data: { userId: "someone-else" } })).status()).toBe(401);
   }
+  expect((await request.delete("/api/account")).status()).toBe(401);
 });
