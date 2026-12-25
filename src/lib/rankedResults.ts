@@ -12,7 +12,8 @@ export function validListing(v:unknown):v is JobPosting {
  if(!record(v) || !str(v.id,500,true) || ['title','company','location','source'].some(k=>!str(v[k],2000,true)) || !str(v.description,100000) || !validApplyUrl(v.applyUrl))return false;
  if(!str(v.datePosted,100) || (v.datePosted && !Number.isFinite(Date.parse(v.datePosted))))return false;
  for(const k of ['sourceType','status','sourceTrustLevel','applyLinkQuality']) {
-  const allowed={sourceType:['ats','direct_page','manual'],status:['active','expired','unknown'],sourceTrustLevel:['high','medium','low'],applyLinkQuality:['direct_company_apply','company_job_page','structured_data_apply','board_fallback','unknown']}[k];
+  // The last four source names are in jobs saved before normalizeJob mapped them.
+  const allowed={sourceType:['ats','direct_page','manual','greenhouse','lever','ashby','structured_data'],status:['active','expired','unknown'],sourceTrustLevel:['high','medium','low'],applyLinkQuality:['direct_company_apply','company_job_page','structured_data_apply','board_fallback','unknown']}[k];
   if(v[k]!==undefined && !allowed.includes(v[k]))return false;
  }
  if(v.requirements!==undefined && !texts(v.requirements))return false;

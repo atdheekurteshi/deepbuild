@@ -11,6 +11,8 @@ import {commitPreferenceEdit,createProfileWriteGuard,PREFERENCE_REFRESH_NOTICE} 
 import {commitApplicationEdit,applicationBaseline} from './lib/applicationEdits';
 import {useConfirmedSave} from './lib/useConfirmedSave';
 import {refreshRequest} from './lib/refreshRequest';
+import {keepTrackedResults} from './lib/keepTrackedResults';
+import { AddJobByUrl } from "./components/AddJobByUrl";
 import { SourceHealthNotice } from "./components/SourceHealthNotice";
 import {loadSavedPages,SAVED_HISTORY_LIMIT_ERROR} from "./lib/savedPages";
 import {cvText,cvFileKind,parsedCv,MAX_CV_TEXT} from "./lib/cvIntake";
@@ -122,7 +124,7 @@ function handleFirestoreError(error: unknown, operationType: OperationType, path
 
 // Analytics utility
 const trackEvent = async (userId: string, type: string, metadata: any = {}) => {
-  console.log("Track Event (Disabled):", type, metadata);
+  // Disabled until analytics consent and storage are in place.
   /*
   try {
     await addDoc(collection(db, "analytics"), {
@@ -3042,7 +3044,7 @@ export const JobCard: React.FC<JobCardProps> = ({ profile, job, onUpdateStatus, 
                   <span className="text-sm font-bold text-indigo-600">{job.company}</span>
                   <span className="text-gray-300">•</span>
                   <span className="text-xs text-gray-400">{job.location}</span>
-                  {job.remoteType && (
+                  {job.remoteType && job.remoteType !== 'unknown' && (
                     <span className="px-2 py-0.5 bg-gray-100 text-gray-500 rounded-lg text-[10px] font-bold uppercase tracking-wider">
                       {job.remoteType}
                     </span>
@@ -3058,7 +3060,7 @@ export const JobCard: React.FC<JobCardProps> = ({ profile, job, onUpdateStatus, 
                   <div className="flex items-center space-x-1 ml-2">
                     <div className={`w-1.5 h-1.5 rounded-full ${job.sourceTrustLevel === 'high' ? 'bg-emerald-400' : 'bg-amber-400'}`} />
                     <span className="text-[9px] font-black uppercase text-gray-400 tracking-tighter">
-                      Verified {job.source === 'lever' || job.source === 'greenhouse' ? 'ATS' : 'Source'} 
+                      {job.sourceType === 'manual' ? 'Added by you' : `Verified ${job.source === 'lever' || job.source === 'greenhouse' ? 'ATS' : 'Source'}`} 
                       {job.applyLinkQuality && <span className="ml-1 text-indigo-300">({job.applyLinkQuality.replace(/_/g, ' ')})</span>}
                     </span>
                   </div>
@@ -3445,6 +3447,7 @@ const Dashboard = ({
   onRefresh, 
   onUpdateStatus, 
   onUpdateDetails,
+  onJobAdded,
   unsavedChanges = [],
   onSyncToCloud,
   isSyncing = false,
@@ -3456,6 +3459,7 @@ const Dashboard = ({
   onRefresh: () => void;
   onUpdateStatus: (jobId: string, status: JobMatch['status'], baseline: ReturnType<typeof applicationBaseline>) => Promise<unknown>;
   onUpdateDetails: (jobId: string, details: any,baseline?:Record<string,string>) => Promise<unknown>;
+  onJobAdded: (job: JobPosting & { matchData: any }) => void;
   unsavedChanges?: string[];
   onSyncToCloud?: () => void;
   isSyncing?: boolean;
@@ -3722,6 +3726,7 @@ const Dashboard = ({
         <div className="lg:col-span-3">
           {activeTab === 'search' ? (
             <>
+              <AddJobByUrl profile={profile} onAdded={onJobAdded} />
               <div className="flex items-center justify-between mb-6">
                 <h2 className="text-2xl font-bold text-gray-900 tracking-tight">Active Matches</h2>
                 <div className="text-sm font-medium text-gray-500">
@@ -3838,7 +3843,6 @@ export default function App() {
         async (u) => {
           const current = ++generation;
           accountGeneration.current++;parseOwner.current=null;setIsParsingCv(false);profileWriteGuard.current.invalidate();refreshBusy.current=false;setIsFetchingJobs(false);setIsSavingProfile(false);setIsSavingPreferences(false);
-          console.log("Auth State Changed: ", u?.uid || "Logged Out");
           setAuthError(null);setProfileRecovery(u?profilePersistence.current.required(u.uid):false);setProfileRecovering(false);profileRecoveryBusy.current=false;setProfileRecoveryError(null);
           setUser(u);
           setProfile(null);
@@ -3927,12 +3931,10 @@ export default function App() {
     if (!authLoading) {
       if (user) {
         if (view === "hero") {
-          console.log("Navigating to input because user is logged in");
           setView("input");
         }
       } else {
         if (view !== "hero") {
-          console.log("Navigating to hero because user is logged out");
           setView("hero");
         }
       }
@@ -4095,7 +4097,7 @@ export default function App() {
       if(generation!==accountGeneration.current||!operation?.current())return;
       setProfile(updatedProfile);
 
-      setMatches(realJobsAndMatches);
+      setMatches(previous => keepTrackedResults(previous, realJobsAndMatches));
       setSourceWarning(warning);
       setHasFetchedJobs(true);
       setView("dashboard");
@@ -4124,6 +4126,10 @@ export default function App() {
 
   const handleUpdateDetails = (jobId: string, details: any,baseline?:Record<string,string>) => {
     return saveApplicationNotes(jobId, details,baseline);
+  };
+
+  const handleJobAdded = (job: JobPosting & { matchData: any }) => {
+    setMatches(previous => [job, ...previous.filter(m => m.id !== job.id)]);
   };
 
   const handleSyncToCloud = async () => {
@@ -4188,9 +4194,11 @@ export default function App() {
 
           {view === "hero" && (
             <motion.div key="hero" exit={{ opacity: 0, y: -20 }}>
-              <Hero onStart={() => setView(user ? "input" : "hero")} />
+              <Hero onStart={() => user
+                ? setView("input")
+                : document.getElementById("sign-in")?.scrollIntoView({ behavior: "smooth", block: "center" })} />
               {!user && (
-                <div className="max-w-2xl mx-auto px-6 -mt-10">
+                <div id="sign-in" className="max-w-2xl mx-auto px-6 -mt-10">
                   <div className="p-8 bg-indigo-900 text-white rounded-[2.5rem] shadow-2xl flex flex-col md:flex-row items-center justify-between gap-6">
                     <div>
                       <h3 className="text-xl font-bold mb-2">Ready to find your next role?</h3>
@@ -4265,6 +4273,7 @@ export default function App() {
                 onRefresh={handleRefreshMatches}
                 onUpdateStatus={saveJobStatus} 
                 onUpdateDetails={handleUpdateDetails} 
+                onJobAdded={handleJobAdded}
                 unsavedChanges={unsavedChanges}
                 onSyncToCloud={handleSyncToCloud}
                 isSyncing={isSyncing}

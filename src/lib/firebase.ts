@@ -1,6 +1,6 @@
 import { initializeApp } from "firebase/app";
-import { getAuth, GoogleAuthProvider, signInWithPopup } from "firebase/auth";
-import { getFirestore, doc, getDocFromServer } from "firebase/firestore";
+import { connectAuthEmulator, getAuth, GoogleAuthProvider, signInWithCredential, signInWithPopup } from "firebase/auth";
+import { connectFirestoreEmulator, getFirestore } from "firebase/firestore";
 import firebaseConfig from "../../firebase-applet-config.json";
 
 const app = initializeApp(firebaseConfig);
@@ -14,15 +14,12 @@ export async function signInWithGoogle() {
   return result.user;
 }
 
-/*
-async function testConnection() {
-  try {
-    await getDocFromServer(doc(db, "test", "connection"));
-  } catch (error) {
-    if (error instanceof Error && error.message.includes("the client is offline")) {
-      console.error("Please check your Firebase configuration.");
-    }
-  }
+// Set only by the end-to-end tests, so they never touch real accounts or data.
+// Vite removes this block from normal builds.
+if (import.meta.env.VITE_USE_FIREBASE_EMULATOR === "true") {
+  connectAuthEmulator(auth, "http://127.0.0.1:9099", { disableWarnings: true });
+  connectFirestoreEmulator(db, "127.0.0.1", 8080);
+  // The real popup needs Google's servers. The emulator accepts an unsigned test identity.
+  (window as any).__signInTestUser = (id: string) => signInWithCredential(auth, GoogleAuthProvider.credential(
+    JSON.stringify({ sub: id, email: `${id}@example.com`, email_verified: true })));
 }
-testConnection();
-*/

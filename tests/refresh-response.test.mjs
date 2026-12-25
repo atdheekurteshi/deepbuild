@@ -35,5 +35,5 @@ test('production validates response before saving profile and replacing matches'
   const read=handler.indexOf('await readJobRefresh(response,'),save=handler.indexOf('await setDoc(');
   assert.ok(read>=0);
   assert.ok(save===-1||read<save);
-  assert.ok(handler.indexOf('await readJobRefresh(response,')<handler.indexOf('setMatches(realJobsAndMatches)'));
+  assert.ok(handler.indexOf('await readJobRefresh(response,')<handler.indexOf('setMatches(previous => keepTrackedResults(previous, realJobsAndMatches))'));
 });

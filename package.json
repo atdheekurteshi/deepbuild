@@ -1,5 +1,5 @@
 {
-  "name": "react-example",
+  "name": "dach-job-matcher",
   "private": true,
   "version": "0.0.0",
   "type": "module",
@@ -9,6 +9,10 @@
     "start": "node dist/server.cjs",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
+    "test": "npm run test:node && npm run test:e2e",
+    "test:node": "node tests/run-node-tests.mjs",
+    "test:e2e": "npm run build:cv-worker && firebase emulators:exec --only auth,firestore --project gen-lang-client-0087553994 \"playwright test\"",
+    "test:links": "playwright test --project=unit",
     "test:unit": "esbuild server/jobSources/matchingEngine.ts --bundle --platform=node --format=esm --outfile=.test-build/matchingEngine.mjs && node --test tests/language-matching.test.mjs",
     "test:pipeline": "esbuild server/jobSources/matchingEngine.ts server/jobSources/normalizeJob.ts server/jobSources/deduplicateJobs.ts --bundle --platform=node --format=esm --outdir=.test-build --out-extension:.js=.mjs && node --test tests/matching-pipeline.test.mjs",
     "test:providers": "esbuild server/jobSources/greenhouse.ts server/jobSources/lever.ts server/jobSources/ashby.ts server/jobSources/readProviderJson.ts --bundle --platform=node --format=esm --outdir=.test-build --out-extension:.js=.mjs && node --test tests/provider-contracts.test.mjs tests/provider-diagnostics.test.mjs tests/provider-limits.test.mjs",
@@ -63,10 +67,14 @@
     "node-domexception": "1.0.0"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.63.0",
     "@types/express": "^4.17.21",
     "@types/node": "^22.14.0",
     "autoprefixer": "^10.4.21",
     "esbuild": "^0.25.0",
+    "firebase-tools": "^15.40.0",
+    "playwright-core": "^1.63.0",
     "tailwindcss": "^4.1.14",
     "tsx": "^4.21.0",
     "typescript": "~5.8.2",

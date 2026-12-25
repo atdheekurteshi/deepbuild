@@ -43,5 +43,5 @@ test('client rejects fake guests, failed SDK reads and stale accounts before net
  let release;const p=refreshRequest({uid:'owner',getIdToken:()=>new Promise(r=>release=r)},{privacySettings:{cvProcessingConsent:true,gdprAcceptedAt:'2026-11-13T00:00:00Z'}},()=>false);release('valid');await assert.rejects(p,/Account changed/);
 });
 test('server wires guard before refresh handler and enables SDK revocation checking',()=>{
- const s=readFileSync(new URL('../server.ts',import.meta.url),'utf8');assert.match(s,/app.post\("\/api\/fetch-live-jobs", requireRefreshOwner/);assert.match(s,/admin.auth\(adminApp\).verifyIdToken\(token,true\)/);
+ const s=readFileSync(new URL('../server.ts',import.meta.url),'utf8');assert.match(s,/app.post\("\/api\/fetch-live-jobs", requireRefreshOwner/);assert.match(s,/getAuth\(adminApp\).verifyIdToken\(token,true\)/);
 });

@@ -233,7 +233,9 @@ export function scoreJobMatch(profile: UserProfile, job: JobPosting): JobMatch {
     reasons.push("Matches work mode availability setup");
   } else {
     locationWeight = 3;
-    risks.push(`Workplace setup (${job.remoteType}) might require on-site presence`);
+    risks.push(!job.remoteType || job.remoteType === "unknown"
+      ? "The page doesn't say whether remote work is possible"
+      : `Workplace setup (${job.remoteType}) might require on-site presence`);
   }
 
   // Language Weight (10%)
