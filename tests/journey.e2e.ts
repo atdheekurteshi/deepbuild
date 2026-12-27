@@ -14,7 +14,6 @@ test.afterAll(() => deleteApp(app));
 
 async function signIn(page: Page) {
   await page.goto("/");
-  await page.getByRole("button", { name: "Start Matching Now" }).click();
   await expect(page.getByRole("button", { name: "Login with Google" })).toBeInViewport();
   return page.evaluate(async id => (await (window as any).__signInTestUser(id)).user.uid as string, `user-${randomUUID()}`);
 }
@@ -32,7 +31,7 @@ async function reachDashboard(page: Page, start = signIn) {
   const uid = await start(page);
   await page.getByPlaceholder("Paste CV text here...").fill("Alex Example. Senior engineer. Skills: TypeScript, React.");
   await page.getByLabel(/I agree that my CV will be processed/).check();
-  await page.getByRole("button", { name: "Parse CV" }).click();
+  await page.getByRole("button", { name: "Read my CV" }).click();
   await page.getByRole("button", { name: "Save Preferences" }).click();
   await page.getByRole("button", { name: "Find My Jobs" }).click();
   await expect(page.getByRole("heading", { name: "Career Dashboard" })).toBeVisible();
@@ -49,6 +48,14 @@ async function expectAccessible(page: Page, selector = "body") {
 }
 
 const card = (page: Page, title: string) => page.getByRole("heading", { name: title, exact: true });
+
+/** Phones have these two lists in the bottom menu, larger screens have tabs. */
+async function openApplications(page: Page) {
+  const inMenu = page.getByRole("navigation").getByRole("button", { name: "Applications" });
+  await (isPhone(page) ? inMenu : page.getByRole("button", { name: "Application Tracker" })).click();
+}
+
+const isPhone = (page: Page) => page.viewportSize()!.width < 768;
 
 async function addJob(page: Page, url: string) {
   await page.getByLabel("Link to the job").fill(url);
@@ -68,19 +75,18 @@ test("an application stays tracked after a reload and a new scan", async ({ page
   await page.getByPlaceholder(/Applied via corporate site/).fill("Sent through their website");
   await page.getByRole("button", { name: "Confirm Application" }).click();
 
-  const tracker = page.getByRole("button", { name: "Application Tracker" });
-  await tracker.click();
-  await expect(page.getByText("1 active applications")).toBeVisible();
+  await openApplications(page);
+  await expect(page.getByText("1 active application")).toBeVisible();
 
   await page.reload();
-  await tracker.click();
-  await expect(page.getByText("1 active applications")).toBeVisible();
+  await openApplications(page);
+  await expect(page.getByText("1 active application")).toBeVisible();
 
   const scan = page.waitForResponse("**/api/fetch-live-jobs");
   await page.getByRole("button", { name: "Refresh Matches" }).click();
   expect((await scan).ok()).toBe(true);
   await expect(page.getByRole("button", { name: "Refresh Matches" })).toBeEnabled();
-  await expect(page.getByText("1 active applications")).toBeVisible();
+  await expect(page.getByText("1 active application")).toBeVisible();
   await page.getByRole("button", { name: "Update Tracker" }).click();
   await expect(page.getByPlaceholder(/Add internal notes/)).toHaveValue("Sent through their website");
 });
@@ -219,12 +225,92 @@ test("an admin sees feedback and reports, and manages job sources", async ({ pag
 
 test("reporting a job confirms that the report was sent", async ({ page }) => {
   const uid = await reachDashboard(page);
-  const messages: string[] = [];
-  page.on("dialog", dialog => { messages.push(dialog.message()); void dialog.accept("The link is broken"); });
-  await page.getByRole("button", { name: "Report Issue" }).first().click();
-  await expect.poll(() => messages.at(-1)).toContain("Your report was sent");
+  const open = page.getByRole("button", { name: /Report a problem/ }).first();
+  const dialog = page.getByRole("dialog", { name: "What's wrong with this job?" });
+  await open.click();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(open).toBeFocused();
+
+  await open.click();
+  await expect(page.getByRole("button", { name: "Send report" })).toBeDisabled();
+  await page.getByLabel("The link doesn't work").check();
+  await expectAccessible(page);
+  await page.getByRole("button", { name: "Send report" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Your report was sent");
   const reports = await db.collection("feedback").where("userId", "==", uid).get();
   expect(reports.docs.map(entry => entry.get("category"))).toEqual(["broken_link"]);
+});
+
+test("a skipped job can be brought back", async ({ page }) => {
+  await reachDashboard(page);
+  const jobs = page.getByRole("heading", { name: /^Software Engineer \d$/ });
+  await expect(jobs).toHaveCount(5);
+  await page.getByRole("button", { name: "Skip" }).first().click();
+  await expect(jobs).toHaveCount(4);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(jobs).toHaveCount(5);
+  await page.reload();
+  await expect(jobs).toHaveCount(5);
+});
+
+test("the menu leads back to the jobs, and lists accept commas while typing", async ({ page }) => {
+  await reachDashboard(page);
+  const menu = page.getByRole("navigation");
+  await menu.getByRole("button", { name: "Preferences" }).click();
+  await page.getByLabel("Preferred Job Titles").fill("");
+  await page.getByLabel("Preferred Job Titles").pressSequentially("Tech Lead, Product Engineer");
+  await expect(page.getByLabel("Preferred Job Titles")).toHaveValue("Tech Lead, Product Engineer");
+  await page.getByRole("button", { name: "Save Preferences" }).click();
+  await expect(page.getByRole("button", { name: "Find My Jobs" })).toBeInViewport();
+
+  await menu.getByRole("button", { name: "My CV" }).click();
+  await expect(page.getByPlaceholder("Paste CV text here...")).toBeVisible();
+  await page.getByRole("button", { name: "DACH Matcher home" }).click();
+  await expect(card(page, "Software Engineer 1")).toBeVisible();
+  await menu.getByRole("button", { name: "Preferences" }).click();
+  await expect(page.getByLabel("Preferred Job Titles")).toHaveValue("Tech Lead, Product Engineer");
+});
+
+test("a failed search explains itself and keeps the saved jobs", async ({ page }) => {
+  await reachDashboard(page);
+  await page.route("**/api/fetch-live-jobs", route => route.fulfill({ status: 503, json: {} }));
+  await page.getByRole("button", { name: "Refresh Matches" }).click();
+  await expect(page.getByRole("alert")).toContainText("Your saved results have not changed");
+  await expect(card(page, "Software Engineer 1")).toBeVisible();
+  await page.getByRole("button", { name: "Dismiss" }).click();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("nothing runs off a small screen, and buttons are big enough to tap", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  // Retried because dialogs grow into place.
+  const check = () => expect(async () => {
+    const problems = await page.evaluate(() => {
+      const width = document.documentElement.clientWidth;
+      const shown = [...document.querySelectorAll<HTMLElement>("body *")].filter(el => el.getBoundingClientRect().width > 1);
+      return {
+        wide: shown.filter(el => el.getBoundingClientRect().right > width + 1).map(el => el.outerHTML.slice(0, 100)),
+        small: shown.filter(el => el.matches("button, a, select") && el.getBoundingClientRect().height < 44).map(el => el.outerHTML.slice(0, 100)),
+      };
+    });
+    expect(problems).toEqual({ wide: [], small: [] });
+  }).toPass({ timeout: 5000 });
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: "Try it as a guest" })).toBeInViewport();
+  await check();
+  await reachDashboard(page);
+  await expect(card(page, "Software Engineer 1")).toBeVisible();
+  await page.getByRole("button", { name: "AI tools for this job" }).first().click();
+  await page.getByRole("button", { name: "Filters" }).click();
+  await check();
+  await page.getByRole("button", { name: "Mark Applied" }).first().click();
+  await expect(page.getByRole("dialog", { name: "Mark as Applied" })).toBeVisible();
+  await check();
+  await page.getByRole("button", { name: "Confirm Application" }).click();
+  await openApplications(page);
+  await page.getByRole("button", { name: "Update Tracker" }).click();
+  await check();
 });
 
 test("every main screen is accessible", async ({ page }) => {
@@ -242,14 +328,14 @@ test("every main screen is accessible", async ({ page }) => {
   await page.getByPlaceholder("Paste CV text here...").fill("Alex Example. Senior engineer. Skills: TypeScript, React.");
   await expectAccessible(page);
   await page.getByLabel(/I agree that my CV will be processed/).check();
-  await page.getByRole("button", { name: "Parse CV" }).click();
+  await page.getByRole("button", { name: "Read my CV" }).click();
   await expect(page.getByRole("button", { name: "Save Preferences" })).toBeVisible();
   await expectAccessible(page);
   await page.getByRole("button", { name: "Save Preferences" }).click();
   await page.getByRole("button", { name: "Find My Jobs" }).click();
   await expect(card(page, "Software Engineer 1")).toBeVisible();
   await expectAccessible(page);
-  await page.getByRole("button", { name: "Application Tracker" }).click();
+  await openApplications(page);
   await expectAccessible(page);
 });
 

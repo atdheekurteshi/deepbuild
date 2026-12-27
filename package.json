@@ -43,6 +43,8 @@
     "test:saved-pages": "esbuild src/lib/savedPages.ts src/lib/loadSavedJobResults.ts src/lib/restoreAccount.ts --bundle --platform=node --format=esm --outdir=.test-build --out-extension:.js=.mjs && node --test tests/saved-pages.test.mjs tests/saved-lifecycle.test.mjs tests/account-restore.test.mjs",
     "test:cache-parity": "esbuild server/cachedMatches.ts src/lib/readJobRefresh.ts src/lib/savedPages.ts src/lib/loadSavedJobResults.ts src/lib/restoreAccount.ts --bundle --platform=node --format=esm --outdir=.test-build/cache-parity --out-extension:.js=.mjs && node --test tests/cache-parity.test.mjs && npm run test:cached-matches && npm run test:saved-pages",
     "test:privacy-save": "esbuild src/lib/privacySave.ts --bundle --platform=node --format=esm --outfile=.test-build/privacySave.mjs && node tests/privacy-save-build.mjs && node --test tests/privacy-save.test.mjs .test-build/privacy-save-render.test.mjs",
+    "test:dashboard-filters": "node --test tests/dashboard-filters.test.mjs",
+    "test:application-dialogs": "node tests/application-dialog-build.mjs && node tests/application-close-build.mjs && node --test .test-build/application-dialog-render.test.mjs .test-build/application-close.test.mjs",
     "test:cv-transition": "node tests/cv-transition-build.mjs && node --test .test-build/cv-transition.test.mjs"
   },
   "dependencies": {

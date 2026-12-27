@@ -613,6 +613,8 @@ async function startServer() {
     const distPath = path.join(process.cwd(), "dist");
     // File names in assets/ change with their content, so browsers can keep them.
     app.use("/assets", express.static(path.join(distPath, "assets"), { immutable: true, maxAge: "1y", fallthrough: false }));
+    // The icons and details phones use when someone adds the app to their home screen.
+    app.use("/app", express.static(path.join(distPath, "app"), { maxAge: "1d", fallthrough: false }));
     // Nothing else in dist is public: it also holds the compiled server.
     app.get("*", (req, res) => {
       res.sendFile(path.join(distPath, "index.html"));

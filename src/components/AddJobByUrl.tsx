@@ -73,19 +73,19 @@ export function AddJobByUrl({ profile, onAdded }: { profile: UserProfile; onAdde
   };
 
   return (
-    <section aria-labelledby={`${id}-heading`} className="mb-8 p-6 bg-white border border-gray-100 rounded-3xl shadow-sm">
-      <div className="flex items-center gap-3 mb-4">
-        <div className="p-3 bg-indigo-50 text-indigo-600 rounded-2xl">
+    <section aria-labelledby={`${id}-heading`} className="mb-6 p-4 sm:p-6 bg-white border border-gray-200/70 rounded-3xl">
+      <div className="flex items-center gap-3 mb-3 sm:mb-4">
+        <div className="hidden sm:block p-3 bg-indigo-50 text-indigo-600 rounded-2xl">
           <Link2 size={20} aria-hidden="true" />
         </div>
         <div>
-          <h3 id={`${id}-heading`} className="font-bold text-gray-900">Found a job yourself?</h3>
+          <h2 id={`${id}-heading`} className="font-bold text-gray-900">Found a job yourself?</h2>
           <p className="text-sm text-gray-600">Paste its link and we'll score it against your CV.</p>
         </div>
       </div>
 
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
-        <div className="flex flex-col sm:flex-row gap-3">
+        <div className="flex gap-2 sm:gap-3">
           <label htmlFor={`${id}-url`} className="sr-only">Link to the job</label>
           <input
             id={`${id}-url`}
@@ -100,10 +100,10 @@ export function AddJobByUrl({ profile, onAdded }: { profile: UserProfile; onAdde
           <button
             type="submit"
             disabled={!isReady || isAdding}
-            className="min-h-[48px] px-6 py-3 bg-indigo-600 text-white rounded-2xl text-sm font-bold whitespace-nowrap flex items-center justify-center gap-2 hover:bg-indigo-700 transition-all active:scale-95 disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
+            className="shrink-0 min-h-[48px] px-4 sm:px-6 py-3 bg-indigo-600 text-white rounded-2xl text-sm font-bold whitespace-nowrap flex items-center justify-center gap-2 hover:bg-indigo-700 transition-all active:scale-95 disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
           >
             <Plus size={16} aria-hidden="true" />
-            <span>{isAdding ? "Reading the page..." : "Add job"}</span>
+            <span>{isAdding ? "Reading..." : "Add job"}</span>
           </button>
         </div>
 
