@@ -41,7 +41,7 @@ function fixture(kind:string,initial:any={status:'saved',notes:'Retained'}){let 
   return save({status}, baseline);
  },
  onUpdateDetails: async () => assert.fail('Quick status should use the status handler'),
- isTracker: true,
+ isTracker: false,
 });
 else tree=kind==='details'?DetailsModal({matchData:initial,onClose,onSave:save}):MarkAppliedModal({matchData:initial,onClose,onConfirm:save});},button(label:string){const n=nodes(tree).find(n=>n.type==='button'&&(text(n)===label||n.props['aria-label']===label));assert.ok(n,label);return n.props;},component(type: unknown) {
  const component = nodes(tree).find(n => n.type === type);

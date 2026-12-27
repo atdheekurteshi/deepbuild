@@ -10,7 +10,7 @@ const text=node=>typeof node==='string'||typeof node==='number'?String(node):(no
 const nodes=node=>node&&typeof node==='object'?[node,...(node.children??[]).flatMap(nodes)]:[];
 function renderDashboard(matches=fixtureMatches, asOf){
  const state=[];
- let cursor=0,tree;
+ let cursor=0,tree,tab='search';
  const React={Fragment:'fragment',createElement:(type,props,...children)=>({type,props:props??{},children:children.flat(Infinity)})};
  const useState=initial=>{
   const i=cursor++;
@@ -18,10 +18,10 @@ function renderDashboard(matches=fixtureMatches, asOf){
   return [state[i],value=>{state[i]=typeof value==='function'?value(state[i]):value;}];
  };
  const FixtureDate=asOf?class extends Date{constructor(...args){super(...(args.length?args:[asOf]));}}:Date;
- const component=new Function('React','useState','SourceHealthNotice','JobCard','Date',...iconNames,code+'\nreturn Dashboard;')(React,useState,noop,FixtureCard,FixtureDate,...iconNames.map(()=>noop));
+ const component=new Function('React','useState','SourceHealthNotice','AddJobByUrl','JobCard','Date',...iconNames,code+'\nreturn Dashboard;')(React,useState,noop,noop,FixtureCard,FixtureDate,...iconNames.map(()=>noop));
  function render(){
   cursor=0;
-  tree=component({profile:{seniority:'mid',skills:[]},matches,isRefreshing:false,onRefresh:noop,onUpdateStatus:noop,onUpdateDetails:noop});
+  tree=component({tab,onTabChange:next=>{tab=next;},profile:{seniority:'mid',skills:[]},matches,isRefreshing:false,onRefresh:noop,onUpdateStatus:noop,onUpdateDetails:noop});
  }
  function button(label){return nodes(tree).find(node=>node.type==='button'&&text(node).trim()===label)?.props;}
  render();

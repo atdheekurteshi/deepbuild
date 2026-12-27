@@ -50,8 +50,8 @@ export default function AdminDashboard() {
   useEffect(() => { void reload(); }, []);
 
   return (
-    <div className="max-w-6xl mx-auto px-6 py-10 space-y-8">
-      <h1 className="text-4xl font-bold text-gray-900 tracking-tight">Admin</h1>
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-10 space-y-6">
+      <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 tracking-tight">Admin</h1>
       <div className="flex flex-wrap gap-2">
         {TABS.map(([id, label]) => (
           <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)}
