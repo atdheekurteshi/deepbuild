@@ -1,6 +1,6 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';
-import {createLoginAttempt,verifiedLoginReceipt,LOGIN_ERROR} from '../.test-build/loginAttempt.mjs';
-import {signInWithGoogle} from '../.test-build/auth-entry-firebase.mjs';
+import {createLoginAttempt,verifiedLoginReceipt,verifiedGuestReceipt,LOGIN_ERROR,GUEST_LOGIN_ERROR} from '../.test-build/loginAttempt.mjs';
+import {signInAsGuest,signInWithGoogle} from '../.test-build/auth-entry-firebase.mjs';
 const user=()=>({uid:'fixture-user',isAnonymous:false,getIdToken:async()=> 'fixture-token'});
 const gate=()=>{let resolve,reject;const promise=new Promise((r,j)=>{resolve=r;reject=j;});return{promise,resolve,reject};};
 function fixture(start){const events=[],errors=[];return{events,errors,attempt:createLoginAttempt(start,{busy:v=>events.push(v),error:v=>errors.push(v)})};}
@@ -14,3 +14,7 @@ test('unmount/logout invalidation suppresses old popup errors and pending finali
 test('old popup result cannot release a newer attempt after effect replay',async()=>{const old=gate(),next=gate();let calls=0;const f=fixture(()=>++calls===1?old.promise:next.promise);const a=f.attempt.run();f.attempt.invalidate();const b=f.attempt.run();old.resolve(user());assert.equal(await a,false);assert.equal(await f.attempt.run(),false);assert.deepEqual(f.events,[true,true]);next.resolve(user());assert.equal(await b,true);});
 test('actual Google adapter propagates configuration and popup failures instead of inventing guest',async()=>{for(const code of ['auth/api-key-not-valid','auth/popup-closed-by-user']){const error=Object.assign(Error('Fixture SDK error'),{code});globalThis.__authEntryPopup=async()=>{throw error;};await assert.rejects(signInWithGoogle(),e=>e===error);}delete globalThis.__authEntryPopup;});
 test('actual Google adapter returns exactly the SDK verified user',async()=>{const expected=user();globalThis.__authEntryPopup=async()=>({user:expected});assert.equal(await signInWithGoogle(),expected);delete globalThis.__authEntryPopup;});
+const guest=()=>({...user(),isAnonymous:true});
+const guestFixture=start=>{const errors=[];return{errors,attempt:createLoginAttempt(start,{busy:()=>{},error:v=>errors.push(v)},verifiedGuestReceipt,GUEST_LOGIN_ERROR)};};
+test('a guest session needs a real anonymous SDK account and reports its own error',async()=>{const ok=guestFixture(async()=>guest());assert.equal(await ok.attempt.run(),true);assert.deepEqual(ok.errors,[null]);for(const start of [async()=>user(),async()=>({uid:'guest-user-fake',isAnonymous:true}),async()=>{throw Error('Sensitive diagnostic');}]){const f=guestFixture(start);assert.equal(await f.attempt.run(),false);assert.equal(f.errors.at(-1),GUEST_LOGIN_ERROR);}});
+test('actual guest adapter returns the SDK account and propagates failures',async()=>{const expected=guest();globalThis.__authEntryGuest=async()=>({user:expected});assert.equal(await signInAsGuest(),expected);const error=Error('disabled');globalThis.__authEntryGuest=async()=>{throw error;};await assert.rejects(signInAsGuest(),e=>e===error);delete globalThis.__authEntryGuest;});

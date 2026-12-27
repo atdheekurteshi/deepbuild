@@ -26,7 +26,7 @@ npm run dev            # http://localhost:3000
 
 The app uses the Firebase project in `firebase-applet-config.json`. The server writes to Firestore with [application default credentials](https://cloud.google.com/docs/authentication/provide-credentials-adc), so run `gcloud auth application-default login` with an account that has access to that project.
 
-In the Firebase console, under Authentication > Sign-in method, enable **Google**.
+In the Firebase console, under Authentication > Sign-in method, enable **Google** and **Anonymous**. Anonymous sign-in is what "Try it as a guest" uses.
 
 ### Switch the features on
 
@@ -41,7 +41,23 @@ Features that cost money or call other services are **off until you set their li
 
 Each prefix needs three variables: `_ENABLED=true`, `_USER_DAILY_LIMIT` (1 to 20) and `_GLOBAL_DAILY_LIMIT` (1 to 1000). `.env.example` lists them all.
 
+Guests together can use at most half of each global limit, because anyone can open a new guest session to get fresh personal limits.
+
 Adding a job by link is on by default, with 20 links per user and 1000 in total a day. Lower that with `JOB_LINK_USER_DAILY_LIMIT` and `JOB_LINK_GLOBAL_DAILY_LIMIT`. Set `JOB_SEARCH_AI_ENABLED=true` to let Gemini search the web when a scan finds fewer than five jobs.
+
+## User data
+
+- **Deletion:** users delete their account and everything stored about them under "GDPR & Privacy". Guests are deleted when they leave.
+- **Retention:** accounts that were unused for longer than their owner chose (30 days, 90 days, 1 year or never) are deleted once a day. In production, incoming requests start this clean-up. The clock starts with the first run, so older data stays for at least 30 more days.
+- **Consent:** users can withdraw it at any time, and nothing is processed without it.
+
+## Admin screen
+
+It shows feedback, reported jobs, job sources, and the profiles of users who allowed support access. To make someone an admin, copy their user UID from Authentication > Users in the Firebase console, and add an empty document with that UID as its ID to the `admins` collection in Firestore. The Admin button appears after a reload.
+
+## Imprint
+
+Austria and Germany require an imprint. Fill in `OPERATOR` in `src/legal.ts` and the link appears in the footer. The terms of use are in the same file.
 
 ## Tests
 
@@ -59,9 +75,17 @@ npm run lint                      # type check
 
 ## Deploy
 
+The `Dockerfile` runs anywhere. On Cloud Run, in the same Google project as Firebase:
+
 ```sh
-npm run build
-NODE_ENV=production npm start     # port 3000
+gcloud run deploy deepbuild --source . --project gen-lang-client-0087553994 \
+  --region europe-west1 --allow-unauthenticated --max-instances 3 --env-vars-file env.yaml
 ```
 
-Set `GEMINI_API_KEY` and the feature limits above in the environment, and give the server's service account access to Firestore.
+`env.yaml` holds `GEMINI_API_KEY` and the feature limits above. Keep it out of git.
+
+1. Give the service account that runs the app the roles **Cloud Datastore User** and **Firebase Authentication Admin**.
+2. Publish the access rules: `npx firebase deploy --only firestore:rules --project gen-lang-client-0087553994`. Do this together with every deploy that changes `firestore.rules`.
+3. Add the app's address under Authentication > Settings > Authorized domains, or Google sign-in is refused.
+
+Without Docker: `npm run build`, then `npm start`. The port is `PORT`, or 3000.

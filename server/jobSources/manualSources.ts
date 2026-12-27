@@ -1,6 +1,6 @@
-import * as cheerio from "cheerio";
 import crypto from "crypto";
 import { normalizeJob } from "./normalizeJob";
+import { readHtml } from "./readHtml";
 import { fetchPublicPage, parsePublicUrl, UserFacingError } from "./safeFetch";
 import { JobPosting } from "../../src/types";
 
@@ -31,11 +31,8 @@ const clean = (value: unknown, max = 200): string | undefined => {
   return String(value).replace(/\s+/g, " ").trim().slice(0, max) || undefined;
 };
 
-const htmlToText = (html: unknown) => {
-  if (typeof html !== "string") return undefined;
-  // Tags become spaces first, otherwise "<li>React</li><li>Node</li>" reads "ReactNode".
-  return clean(cheerio.load(html.replace(/</g, " <")).text(), 15000);
-};
+const htmlToText = (html: unknown) =>
+  typeof html === "string" ? clean(readHtml(html).text, 15000) : undefined;
 
 const isoDate = (value: unknown) => {
   const date = new Date(typeof value === "string" ? value : NaN);
@@ -74,11 +71,10 @@ function employmentType(value: unknown): string | undefined {
 
 /** Reads the schema.org JobPosting data that most career pages embed for search engines. */
 export function extractStructuredJob(html: string): JobDetails {
-  const $ = cheerio.load(html);
-  for (const script of $('script[type="application/ld+json"]').toArray()) {
+  for (const json of readHtml(html).jsonLd) {
     let posting: any;
     try {
-      posting = findJobPosting(JSON.parse($(script).text()));
+      posting = findJobPosting(JSON.parse(json));
     } catch {
       continue;
     }
@@ -102,10 +98,8 @@ export function extractStructuredJob(html: string): JobDetails {
 }
 
 export function extractPageText(html: string): string {
-  const $ = cheerio.load(html.replace(/</g, " <"));
-  const title = $("title").first().text();
-  $("script, style, noscript, nav, header nav, footer, svg").remove();
-  return clean(`${title}\n${$("body").text()}`, 15000) || "";
+  const { title, text } = readHtml(html);
+  return clean(`${title}\n${text}`, 15000) || "";
 }
 
 const present = (details: JobDetails): JobDetails =>
