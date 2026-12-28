@@ -6,7 +6,7 @@ import {readFileSync} from 'node:fs';
 import {refreshLimits,firestoreRefreshReservation,requireRefreshBudget} from '../.test-build/refreshBudget.mjs';
 import {requireRefreshOwner} from '../.test-build/refreshAuth.mjs';
 // Shared transaction adapter: serializes commits, stages writes, and survives new reservation closures.
-function storage(){const docs=new Map();let queue=Promise.resolve(),commits=0;return {docs,get commits(){return commits;},collection:n=>({doc:id=>`${n}/${id}`}),runTransaction(fn){const task=queue.then(async()=>{const staged=new Map();const result=await fn({getAll:async(...refs)=>refs.map(ref=>({exists:docs.has(ref),data:()=>docs.get(ref)})),set:(ref,value)=>staged.set(ref,value)});for(const [k,v]of staged)docs.set(k,v);if(staged.size)commits++;return result;});queue=task.catch(()=>{});return task;}};}
+function storage(){const docs=new Map();let queue=Promise.resolve(),commits=0;const read=ref=>({exists:docs.has(ref),data:()=>docs.get(ref)});return {docs,get commits(){return commits;},getAll:async(...refs)=>refs.map(read),collection:n=>({doc:id=>`${n}/${id}`}),runTransaction(fn){const task=queue.then(async()=>{const staged=new Map();const result=await fn({getAll:async(...refs)=>refs.map(read),set:(ref,value)=>staged.set(ref,value)});for(const [k,v]of staged)docs.set(k,v);if(staged.size)commits++;return result;});queue=task.catch(()=>{});return task;}};}
 const env={JOB_REFRESH_ENABLED:'true',JOB_REFRESH_USER_DAILY_LIMIT:'2',JOB_REFRESH_GLOBAL_DAILY_LIMIT:'3'};
 test('provider access defaults off and requires explicit bounded integer limits',()=>{
  assert.equal(refreshLimits({}),null);assert.deepEqual(refreshLimits(env),{user:2,global:3});
@@ -17,7 +17,7 @@ test('concurrent reservations across closures share atomic user/global caps and 
  const db=storage(),now=()=>new Date('2026-11-12T12:00:00Z');
  const a=firestoreRefreshReservation(db,now),b=firestoreRefreshReservation(db,now);
  const result=await Promise.all(Array.from({length:20},(_,i)=>(i%2?a:b)('owner',{user:2,global:3})));
- assert.equal(result.filter(Boolean).length,2);assert.equal(await a('another',{user:2,global:3}),true);assert.equal(await b('third',{user:2,global:3}),false);assert.equal(db.commits,3);
+ assert.equal(result.filter(Boolean).length,2);assert.equal(await a('another',{user:2,global:3}),true);assert.equal(await b('third',{user:2,global:3}),false);assert.equal([...db.docs].filter(([key])=>key.includes('_global_')).reduce((sum,[,v])=>sum+v.attempts,0),3);
  assert.equal(await firestoreRefreshReservation(db,now)('owner',{user:2,global:3}),false);
  for(const key of db.docs.keys())assert.doesNotMatch(key,/owner|another/);
 });
@@ -28,8 +28,24 @@ test('UTC day rollover creates fresh reservations without resetting or deleting 
 });
 test('corrupt usage rejects without partial writes and denied global cap does not consume user budget',async()=>{
  const db=storage(),reserve=firestoreRefreshReservation(db,()=>new Date('2026-11-12T10:00:00Z'));
- db.docs.set('jobRefreshUsage/2026-11-12_global',{day:'wrong',attempts:-1});const before=JSON.stringify([...db.docs]);await assert.rejects(reserve('owner',{user:2,global:3}));assert.equal(JSON.stringify([...db.docs]),before);assert.equal(db.commits,0);
- db.docs.set('jobRefreshUsage/2026-11-12_global',{day:'2026-11-12',attempts:3});assert.equal(await reserve('owner',{user:2,global:3}),false);assert.equal(db.docs.size,1);
+ db.docs.set('jobRefreshUsage/2026-11-12_global_0',{day:'wrong',attempts:-1});const before=JSON.stringify([...db.docs]);await assert.rejects(reserve('owner',{user:2,global:3}));assert.equal(JSON.stringify([...db.docs]),before);assert.equal(db.commits,0);
+ db.docs.set('jobRefreshUsage/2026-11-12_global_0',{day:'2026-11-12',attempts:3});assert.equal(await reserve('owner',{user:2,global:3}),false);assert.equal(db.docs.size,1);
+});
+test('the daily total stays exact when it is spread over several counters',async()=>{
+ for(const global of [1,7,20,53,100]){
+  const db=storage(),reserve=firestoreRefreshReservation(db,()=>new Date('2026-11-12T10:00:00Z'));
+  const results=await Promise.all(Array.from({length:global+30},(_,i)=>reserve(`person-${i}`,{user:5,global})));
+  assert.equal(results.filter(Boolean).length,global);
+  assert.equal(await reserve('late',{user:5,global}),false);
+ }
+});
+test('requests that arrive together are saved together, and one unreadable record affects only its owner',async()=>{
+ const db=storage(),reserve=firestoreRefreshReservation(db,()=>new Date('2026-11-12T10:00:00Z')),limits={user:5,global:1000};
+ await reserve('broken',limits);
+ for(const [key,v] of db.docs)if(key.includes('_user_'))db.docs.set(key,{...v,attempts:'x'});
+ const before=db.commits,answers=await Promise.allSettled(['first','broken',...Array.from({length:40},(_,i)=>`p${i}`)].map(uid=>reserve(uid,limits)));
+ assert.equal(answers.filter(a=>a.status==='rejected').length,1);assert.equal(answers[1].status,'rejected');
+ assert.ok(answers.every((a,i)=>i===1||a.value===true));assert.ok(db.commits-before<=4);
 });
 async function fixture(run){let mode='off',calls=0,reservations=0;const db=storage(),app=express();app.use(express.json());
  const middleware=requireRefreshBudget({limits:()=>mode==='off'?null:{user:1,global:2},reserve:async(uid,limits)=>{reservations++;if(mode==='failure')throw Error('database secret');return firestoreRefreshReservation(db,()=>new Date('2026-11-12T10:00:00Z'))(uid,limits);}});

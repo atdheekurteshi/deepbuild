@@ -33,6 +33,8 @@ import { UserFacingError } from "./server/jobSources/safeFetch";
 import { normalizeJob } from "./server/jobSources/normalizeJob";
 import {validateRankedResults} from "./src/lib/rankedResults";
 import { scoreJobMatch } from "./server/jobSources/matchingEngine";
+import { findBestJobs } from "./server/jobSources/bestJobs";
+import { createSharedJobLists } from "./server/jobSources/sharedJobLists";
 
 dotenv.config();
 
@@ -75,7 +77,8 @@ async function getCompanySources() {
     console.log("Seeding sources...");
     const batch = fb.batch();
     for (const source of SEED_SOURCES) {
-      const ref = fb.collection("sources").doc();
+      // Fixed ids, so people who arrive together at the first start can't save the list twice.
+      const ref = fb.collection("sources").doc(source.name.toLowerCase().replace(/[^a-z0-9]+/g, "-"));
       batch.set(ref, { ...source, lastFetchedAt: null });
     }
     await batch.commit();
@@ -83,6 +86,8 @@ async function getCompanySources() {
   }
   return snapshot.docs.map(doc => doc.data());
 }
+
+const sharedJobLists = createSharedJobLists();
 
 let ai: GoogleGenAI | undefined;
 const getAi = () => ai ??= new GoogleGenAI({
@@ -115,9 +120,14 @@ async function extractJobWithAI(pageText: string): Promise<JobDetails> {
 }
 
 const isGuest = async (uid: string) => (await getAuth(adminApp).getUser(uid)).providerData.length === 0;
-const reserveUsage = (collection: string) => reserveWithGuestShare(isGuest,
-  (uid, limits) => firestoreRefreshReservation(fb, () => new Date(), `${collection}Guests`)(uid, limits),
-  (uid, limits) => firestoreRefreshReservation(fb, () => new Date(), collection)(uid, limits));
+const reservations = new Map<string, ReturnType<typeof firestoreRefreshReservation>>();
+/** One per collection for the whole server, so requests that arrive together are counted together. */
+const reservation = (collection: string) => {
+  if (!reservations.has(collection)) reservations.set(collection, firestoreRefreshReservation(fb, () => new Date(), collection));
+  return reservations.get(collection)!;
+};
+const reserveUsage = (collection: string) =>
+  reserveWithGuestShare(isGuest, (uid, limits) => reservation(`${collection}Guests`)(uid, limits), (uid, limits) => reservation(collection)(uid, limits));
 
 /** Cloud servers sleep between visits, so incoming requests start the daily clean-up instead of a timer. */
 let nextCleanUp = 0;
@@ -532,7 +542,8 @@ async function startServer() {
       };
 
       const { result: allAtsResults, summary: providerSummary } = await collectProviderDiagnostics(
-        () => Promise.all(enabledSources.map(fetchWithTimeout))
+        () => Promise.all(enabledSources.map(source =>
+          sharedJobLists(JSON.stringify([source.atsType, source.atsToken || source.name, source.careerPageUrl]), () => fetchWithTimeout(source))))
       );
       res.setHeader(PROVIDER_SUMMARY_HEADER, JSON.stringify(providerSummary));
       let combinedJobs = allAtsResults.flat();
@@ -579,8 +590,7 @@ async function startServer() {
       const sSnap = await sRef.get();
       const settings = sSnap.exists ? sSnap.data() as any : { autoPublishMatches: false };
 
-      const matches = validateRankedResults(uniqueJobs.slice(0, 40).map(job => {
-        const matchResult = scoreJobMatch(profile, job);
+      const matches = validateRankedResults(findBestJobs(profile, uniqueJobs).map(({ job, match: matchResult }) => {
         return {
           ...job,
           matchData: {

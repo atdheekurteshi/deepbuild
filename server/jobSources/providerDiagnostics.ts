@@ -5,19 +5,30 @@ export type ProviderOutcome = 'ok' | 'invalid_entries' | 'invalid_payload' |
   'http_error' | 'parse_error' | 'request_error' | 'aborted' | 'timeout' | 'response_too_large';
 
 export const PROVIDER_SUMMARY_HEADER = 'X-Job-Source-Summary';
-type Counters = { attempted: number; successful: number; failed: number; skipped: number };
+export type Counters = { attempted: number; successful: number; failed: number; skipped: number };
 const scope = new AsyncLocalStorage<Counters>();
 
 export async function collectProviderDiagnostics<T>(run: () => Promise<T>) {
   const counts: Counters = { attempted: 0, successful: 0, failed: 0, skipped: 0 };
   const result = await scope.run(counts, run);
-  return { result, summary: {
+  return { result, counts, summary: summarize(counts) };
+}
+
+function summarize(counts: Counters) {
+  return {
     coverage: 'greenhouse_lever_ashby',
     status: counts.attempted === 0 ? 'not_attempted' :
       counts.failed === counts.attempted ? 'unavailable' :
       counts.failed > 0 || counts.skipped > 0 ? 'partial' : 'ok',
     ...counts,
-  } };
+  };
+}
+
+/** Counts a download that was made earlier, or for someone else, in the current search. */
+export function addProviderCounts(counts: Counters): void {
+  const current = scope.getStore();
+  if (!current) return;
+  for (const key of Object.keys(counts) as (keyof Counters)[]) current[key] += counts[key];
 }
 
 /** Fixed fields only: no organization IDs, URLs, listing payloads or raw errors. */

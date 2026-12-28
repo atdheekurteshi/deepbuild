@@ -7,7 +7,6 @@ const assumed = {
   visitSeconds: 600, // how long a person keeps the app open, arriving evenly
   busySecondsPerVisit: 14, // time requests stay open: reading the CV 6, scan 2, letter 6
   serverUse: 0.7, // keep 30% spare
-  boardMegabytesPerScan: 7.7,
   aiTokensIn: 5000, aiTokensOut: 4000, // two AI requests per visit
 };
 // From Google's public documentation, read in December 2026.
@@ -19,7 +18,7 @@ const google = {
   readsPer100k: 0.03, writesPer100k: 0.09,
 };
 // Counted in the code for one signed-in visit: CV, profile, scan with 40 jobs, letter, reopening.
-const perVisit = { boardRequests: 10, reads: 142, writes: 89, accountLookups: 6, downloadMegabytes: 1.35 };
+const perVisit = { reads: 202, writes: 89, accountLookups: 6, downloadMegabytes: 1.35 };
 
 const aiPerVisit = (assumed.aiTokensIn * google.aiDollarsPerMillionIn + assumed.aiTokensOut * google.aiDollarsPerMillionOut) / 1e6;
 const databasePerVisit = (perVisit.reads * google.readsPer100k + perVisit.writes * google.writesPer100k) / 1e5;
@@ -31,8 +30,7 @@ console.table([100, 1_000, 10_000, 100_000, 1_000_000].map(users => {
     "users": users,
     "visits/s": +visits.toFixed(2),
     "servers": Math.ceil(visits / visitsPerServer),
-    "job board requests/s": Math.round(visits * perVisit.boardRequests),
-    "job board GB/s": +(visits * assumed.boardMegabytesPerScan / 1000).toFixed(2),
+    "job list downloads/min": Math.ceil(visits / visitsPerServer) * 10 / 15 | 0, // 10 companies, every 15 minutes per server
     "database writes/s": Math.round(visits * perVisit.writes),
     "account lookups/min": Math.round(visits * perVisit.accountLookups * 60),
     "AI $ per 10 min": Math.round(visits * 600 * aiPerVisit),
