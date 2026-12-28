@@ -91,7 +91,7 @@ Open [Google Cloud Shell](https://shell.cloud.google.com/?project=gen-lang-clien
 d=$(mktemp -d) && git clone --depth 1 https://github.com/atdheekurteshi/deepbuild "$d" && bash "$d/deploy/cloud-run.sh"
 ```
 
-[`deploy/cloud-run.sh`](deploy/cloud-run.sh) asks for a Gemini key the first time and then does the rest: it publishes `firestore.rules`, builds the app, starts it on Cloud Run with 5 uses per person and 100 in total a day for each feature, and allows Google and guest sign-in from its address. Run it again to put a new version online. It needs billing on the Google project.
+[`deploy/cloud-run.sh`](deploy/cloud-run.sh) asks for a Gemini key the first time, or creates one, and then does the rest: it publishes `firestore.rules`, builds the app, starts it on Cloud Run with 5 uses per person and 100 in total a day for each feature, and allows Google and guest sign-in from its address. Run it again to put a new version online. It needs billing on the Google project.
 
 The `Dockerfile` also runs anywhere else. The server then needs the variables above, credentials with the roles **Cloud Datastore User** and **Firebase Authentication Admin**, and its address under Authentication > Settings > Authorized domains.
 

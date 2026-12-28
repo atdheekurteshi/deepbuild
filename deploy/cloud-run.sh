@@ -43,10 +43,19 @@ step "Storing the Gemini key"
 if g secrets versions describe latest --secret "$SECRET" >/dev/null 2>&1; then
   echo "Using the key that is already stored."
 else
-  echo "Get a key at https://aistudio.google.com/apikey, paste it here and press Enter. It stays hidden."
+  echo "Press Enter to create a new key, or paste one from https://aistudio.google.com/apikey. It stays hidden."
   read -rsp "Gemini key: " KEY </dev/tty; echo
   KEY=$(tr -d '[:space:]' <<<"$KEY")
-  curl -sS --fail -o /dev/null -H @- https://generativelanguage.googleapis.com/v1beta/models <<<"x-goog-api-key: $KEY" \
+  if [ -z "$KEY" ]; then
+    g services enable apikeys.googleapis.com
+    find_key() { g services api-keys list --filter 'displayName="Deepbuild Gemini"' --limit 1 --format 'value(name)'; }
+    # Google rejects keys that aren't limited to the Gemini API.
+    [ -n "$(find_key)" ] || g services api-keys create --display-name "Deepbuild Gemini" \
+      --api-target service=generativelanguage.googleapis.com >/dev/null 2>&1 || stop "Google did not create a key. Run this again and paste one."
+    KEY=$(g services api-keys get-key-string "$(find_key)" --format 'value(keyString)')
+  fi
+  key_works() { curl -sS --fail -H @- https://generativelanguage.googleapis.com/v1beta/models <<<"x-goog-api-key: $KEY"; }
+  retry key_works \
     || stop "Google did not accept this key. Nothing was stored. Run this again with a new one."
   g secrets describe "$SECRET" >/dev/null 2>&1 || g secrets create "$SECRET" --replication-policy automatic
   printf %s "$KEY" | g secrets versions add "$SECRET" --data-file=-
