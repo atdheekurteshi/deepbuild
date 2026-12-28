@@ -85,17 +85,14 @@ Each simulated person opens the app, signs in, reads a CV, scans for jobs, write
 
 ## Deploy
 
-The `Dockerfile` runs anywhere. On Cloud Run, in the same Google project as Firebase:
+Open [Google Cloud Shell](https://shell.cloud.google.com/?project=gen-lang-client-0087553994&show=terminal) with the account that owns the Google project, and run:
 
 ```sh
-gcloud run deploy deepbuild --source . --project gen-lang-client-0087553994 \
-  --region europe-west1 --allow-unauthenticated --max-instances 3 --env-vars-file env.yaml
+d=$(mktemp -d) && git clone --depth 1 https://github.com/atdheekurteshi/deepbuild "$d" && bash "$d/deploy/cloud-run.sh"
 ```
 
-`env.yaml` holds `GEMINI_API_KEY` and the feature limits above. Keep it out of git.
+[`deploy/cloud-run.sh`](deploy/cloud-run.sh) asks for a Gemini key the first time and then does the rest: it publishes `firestore.rules`, builds the app, starts it on Cloud Run with 5 uses per person and 100 in total a day for each feature, and allows Google and guest sign-in from its address. Run it again to put a new version online. It needs billing on the Google project.
 
-1. Give the service account that runs the app the roles **Cloud Datastore User** and **Firebase Authentication Admin**.
-2. Publish the access rules: `npx firebase deploy --only firestore:rules --project gen-lang-client-0087553994`. Do this together with every deploy that changes `firestore.rules`.
-3. Add the app's address under Authentication > Settings > Authorized domains, or Google sign-in is refused.
+The `Dockerfile` also runs anywhere else. The server then needs the variables above, credentials with the roles **Cloud Datastore User** and **Firebase Authentication Admin**, and its address under Authentication > Settings > Authorized domains.
 
 Without Docker: `npm run build`, then `npm start`. The port is `PORT`, or 3000.
