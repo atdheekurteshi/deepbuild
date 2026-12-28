@@ -73,6 +73,16 @@ npm run lint                      # type check
 
 `npm run test:e2e` uses ports 3000, 4010, 8080 and 9099. CI runs the type check, the build and all tests on every pull request.
 
+## Load test
+
+```bash
+npm run load -- --users 100                  # 100 people arrive within 10 seconds
+npm run load -- --users 300 --guests 0 --limits 20,1000
+npm run load:model                           # estimate for up to 1 million people
+```
+
+Each simulated person opens the app, signs in, reads a CV, scans for jobs, writes a letter and reopens the results. It uses the Firebase emulators and stand-ins for Gemini and the job boards, so it costs nothing and touches no real data. It empties the emulator's database first. On Linux as root, each server gets 1 CPU and 1 GiB like on Cloud Run. The sizes and delays of the stand-ins are assumptions, in `tests/load/world-settings.mjs`.
+
 ## Deploy
 
 The `Dockerfile` runs anywhere. On Cloud Run, in the same Google project as Firebase:
