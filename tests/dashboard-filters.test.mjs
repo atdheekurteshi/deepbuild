@@ -33,17 +33,17 @@ function renderDashboard(matches=fixtureMatches, asOf){
 test('saved and applied views remain local to their lists across tab switches',()=>{
  const h=renderDashboard();
  assert.deepEqual(h.jobs(),['new','saved']);
- h.click('Show Saved Only');
+ h.click('Saved only');
  assert.deepEqual(h.jobs(),['saved']);
  h.open('tracker');
  assert.deepEqual(h.jobs(),['applied','interview'],'search filters must not hide applications');
- assert.equal(h.button('Show Saved Only'),undefined);
- h.click('Show Applied Only');
+ assert.equal(h.button('Saved only'),undefined);
+ h.click('Applied only');
  assert.deepEqual(h.jobs(),['applied']);
  h.open('search');
  assert.deepEqual(h.jobs(),['saved'],'the saved filter should still apply on return');
- assert.equal(h.button('Show Applied Only'),undefined);
- h.click('Clear All Filters');
+ assert.equal(h.button('Applied only'),undefined);
+ h.click('Clear filters');
  assert.deepEqual(h.jobs(),['new','saved']);
  h.open('tracker');
  assert.deepEqual(h.jobs(),['applied']);
@@ -51,15 +51,15 @@ test('saved and applied views remain local to their lists across tab switches',(
 
 test('filtered empty state distinguishes unavailable matches and shows active filter state',()=>{
  const h=renderDashboard(fixtureMatches.filter(job=>job.id==='new'));
- h.click('Show Saved Only');
+ h.click('Saved only');
  assert.deepEqual(h.jobs(),[]);
  assert.match(h.message(),/No matches fit these filters/);
- assert.equal(h.button('Show Saved Only')['aria-pressed'],true);
- h.click('Clear All Filters');
+ assert.equal(h.button('Saved only')['aria-pressed'],true);
+ h.click('Clear filters');
  assert.deepEqual(h.jobs(),['new']);
- assert.equal(h.button('Show Saved Only')['aria-pressed'],false);
+ assert.equal(h.button('Saved only')['aria-pressed'],false);
  h.open('tracker');
- assert.match(h.message(),/No applications tracked yet/);
+ assert.match(h.message(),/No applications yet/);
 });
 
 test('due follow-up counter and reminder share the actionable application list',()=>{
@@ -74,25 +74,25 @@ test('due follow-up counter and reminder share the actionable application list',
 test('due follow-up review shows its jobs even under other filters and returns to the previous tracker filter',()=>{
  const h=renderDashboard(followUpFixtureMatches);
  h.open('tracker');
- h.click('Show Applied Only');
+ h.click('Applied only');
  assert.deepEqual(h.jobs(),['applied']);
  h.click('Show follow-ups');
  assert.deepEqual(h.jobs(),['undated','due-interview']);
- assert.equal(h.button('Show Applied Only'),undefined);
+ assert.equal(h.button('Applied only'),undefined);
  h.click('Back to all applications');
  assert.deepEqual(h.jobs(),['applied']);
- assert.equal(h.button('Show Applied Only')['aria-pressed'],true);
+ assert.equal(h.button('Applied only')['aria-pressed'],true);
 });
 
 test('matching filters cannot hide tracked applications, while each tab restores its own filters',()=>{
  const h=renderDashboard(fixtureMatches.map(job=>job.id==='saved'
   ? {...job,matchData:{...job.matchData,recommendedAction:'apply now'}}
   : job));
- h.click('Recommended: Apply Now');
+ h.click('Great fit only');
  assert.deepEqual(h.jobs(),['saved']);
  h.open('tracker');
  assert.deepEqual(h.jobs(),['applied','interview']);
- h.click('Show Applied Only');
+ h.click('Applied only');
  assert.deepEqual(h.jobs(),['applied']);
  h.open('search');
  assert.deepEqual(h.jobs(),['saved']);
@@ -100,14 +100,14 @@ test('matching filters cannot hide tracked applications, while each tab restores
 
 test('clearing tracker filters leaves the matching filters in place',()=>{
  const h=renderDashboard();
- h.click('Show Saved Only');
+ h.click('Saved only');
  h.open('tracker');
- h.click('Show Applied Only');
- h.click('Clear All Filters');
+ h.click('Applied only');
+ h.click('Clear filters');
  assert.deepEqual(h.jobs(),['applied','interview']);
  h.open('search');
  assert.deepEqual(h.jobs(),['saved']);
- assert.equal(h.button('Show Saved Only')['aria-pressed'],true);
+ assert.equal(h.button('Saved only')['aria-pressed'],true);
 });
 
 test('follow-up counter and review use the saved calendar day for legacy timestamps',()=>{

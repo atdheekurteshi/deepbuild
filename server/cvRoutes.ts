@@ -6,7 +6,7 @@ export function registerCvRoutes(app:Express,deps:{enabled:()=>boolean;parse:(te
  const deny:RequestHandler=(_req,res)=>{res.status(503).json({error:'CV access verification unavailable.'});};
  app.post('/api/parse-cv',deps.parseAccess||deny,async(req,res)=>{
   if(req.body?.processingConsent!==true)return res.status(400).json({error:'Please explicitly agree to CV processing.'});
-  let text:string;try{text=cvText(req.body.cvText);}catch{return res.status(400).json({error:'Use readable CV text up to 20,000 characters.'});}
+  let text:string;try{text=cvText(req.body.cvText);}catch{return res.status(400).json({error:'Add the text of your CV, up to 20,000 characters.'});}
   if(!deps.enabled())return res.status(503).json({error:'CV AI parsing is not enabled. Your saved profile has not changed.'});
   try{res.json(parsedCv(await deps.parse(text)));}catch{res.status(502).json({error:'A valid CV profile could not be created. Your saved profile has not changed.'});}
  });

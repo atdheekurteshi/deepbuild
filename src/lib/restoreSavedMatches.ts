@@ -35,7 +35,7 @@ export async function restoreSavedMatches(
   return {
     matches: restored,
     warning: restored.length < matches.length
-      ? 'Some saved results could not be restored. Your saved records have not been changed. Reload saved results to retry; a new search does not repair missing or invalid history.'
+      ? "We couldn't load some of your saved jobs. Nothing was changed. Reload to try again. A new search won't bring them back."
       : null,
   };
 }

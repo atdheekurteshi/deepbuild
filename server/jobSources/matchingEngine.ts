@@ -22,10 +22,10 @@ export function scoreJobMatch(profile: UserProfile, job: JobPosting): JobMatch {
       userId: profile.userId,
       jobId: job.id,
       score: 0,
-      explanation: `Hard Reject: Country mismatch. Targeted ${profile.targetCountry} but job is in ${job.country}.`,
+      explanation: `You want to work in ${profile.targetCountry}, but this job is in ${job.country}.`,
       breakdown: { skills: 0, title: 0, seniority: 0, location: 0, language: 0, salary: 0, freshness: 0 },
       reasons: [],
-      risks: ["Target country mismatch"],
+      risks: ["It is in another country"],
       recommendedAction: "skip",
       status: "new",
       curationStatus: "rejected",
@@ -39,10 +39,10 @@ export function scoreJobMatch(profile: UserProfile, job: JobPosting): JobMatch {
       userId: profile.userId,
       jobId: job.id,
       score: 0,
-      explanation: `Hard Reject: Excluded company (${job.company}).`,
+      explanation: `You left out ${job.company} in your preferences.`,
       breakdown: { skills: 0, title: 0, seniority: 0, location: 0, language: 0, salary: 0, freshness: 0 },
       reasons: [],
-      risks: ["Excluded/blacklisted company"],
+      risks: ["You left out this company"],
       recommendedAction: "skip",
       status: "new",
       curationStatus: "rejected",
@@ -56,10 +56,10 @@ export function scoreJobMatch(profile: UserProfile, job: JobPosting): JobMatch {
       userId: profile.userId,
       jobId: job.id,
       score: 0,
-      explanation: "Hard Reject: Job post has expired.",
+      explanation: "This listing has expired.",
       breakdown: { skills: 0, title: 0, seniority: 0, location: 0, language: 0, salary: 0, freshness: 0 },
       reasons: [],
-      risks: ["Expired job listing"],
+      risks: ["The listing has expired"],
       recommendedAction: "skip",
       status: "new",
       curationStatus: "rejected",
@@ -75,10 +75,10 @@ export function scoreJobMatch(profile: UserProfile, job: JobPosting): JobMatch {
       userId: profile.userId,
       jobId: job.id,
       score: 0,
-      explanation: "Hard Reject: Employment type mismatch (Job appears to be part-time, internship or contracting).",
+      explanation: "This does not look like the type of job you want.",
       breakdown: { skills: 0, title: 0, seniority: 0, location: 0, language: 0, salary: 0, freshness: 0 },
       reasons: [],
-      risks: ["Employment type mismatch"],
+      risks: ["It is another type of job"],
       recommendedAction: "skip",
       status: "new",
       curationStatus: "rejected",
@@ -101,10 +101,10 @@ export function scoreJobMatch(profile: UserProfile, job: JobPosting): JobMatch {
       userId: profile.userId,
       jobId: job.id,
       score: 0,
-      explanation: "Hard Reject: German skills required for this job but not found in profile.",
+      explanation: "It asks for German, which is not in your profile.",
       breakdown: { skills: 0, title: 0, seniority: 0, location: 0, language: 0, salary: 0, freshness: 0 },
       reasons: [],
-      risks: ["Required language (German) missing in candidate profile"],
+      risks: ["It asks for German"],
       recommendedAction: "skip",
       status: "new",
       curationStatus: "rejected",
@@ -119,10 +119,10 @@ export function scoreJobMatch(profile: UserProfile, job: JobPosting): JobMatch {
       userId: profile.userId,
       jobId: job.id,
       score: 0,
-      explanation: `Hard Reject: Extracted salary (€${maxJobSalary}) is below minimum requirement (€${profile.minSalary}).`,
+      explanation: `It pays up to €${maxJobSalary}. Your minimum is €${profile.minSalary}.`,
       breakdown: { skills: 0, title: 0, seniority: 0, location: 0, language: 0, salary: 0, freshness: 0 },
       reasons: [],
-      risks: ["Salary falls below user-configured limit"],
+      risks: ["It pays less than your minimum"],
       recommendedAction: "skip",
       status: "new",
       curationStatus: "rejected",
@@ -148,10 +148,10 @@ export function scoreJobMatch(profile: UserProfile, job: JobPosting): JobMatch {
       userId: profile.userId,
       jobId: job.id,
       score: 0,
-      explanation: `Hard Reject: Seniority required (${seniorityLevels[jobSeniorityIndex]}) is higher than candidate seniority (${profile.seniority}).`,
+      explanation: `It asks for ${seniorityLevels[jobSeniorityIndex]} level. Your profile says ${profile.seniority}.`,
       breakdown: { skills: 0, title: 0, seniority: 0, location: 0, language: 0, salary: 0, freshness: 0 },
       reasons: [],
-      risks: ["Seniority required is too high"],
+      risks: ["It asks for more experience"],
       recommendedAction: "skip",
       status: "new",
       curationStatus: "rejected",
@@ -171,10 +171,10 @@ export function scoreJobMatch(profile: UserProfile, job: JobPosting): JobMatch {
       userId: profile.userId,
       jobId: job.id,
       score: 0,
-      explanation: `Hard Reject: Missing must-have skill "${missingMustHaveSkill}" keyword found in job title.`,
+      explanation: `The job title asks for ${missingMustHaveSkill}, which is not in your profile.`,
       breakdown: { skills: 0, title: 0, seniority: 0, location: 0, language: 0, salary: 0, freshness: 0 },
       reasons: [],
-      risks: ["Core required title skill missing"],
+      risks: ["A skill in the job title is not in your profile"],
       recommendedAction: "skip",
       status: "new",
       curationStatus: "rejected",
@@ -187,21 +187,21 @@ export function scoreJobMatch(profile: UserProfile, job: JobPosting): JobMatch {
   const matchedSkills = profileSkills.filter(s => jobText.includes(s.toLowerCase()));
   const skillsWeight = profileSkills.length > 0 ? (matchedSkills.length / profileSkills.length) * 35 : 0;
   if (matchedSkills.length > 0) {
-    reasons.push(`Core skills matched: ${matchedSkills.slice(0, 3).join(", ")}`);
+    reasons.push(`You know ${matchedSkills.slice(0, 3).join(", ")}`);
   } else {
-    risks.push(`No exact skill matches found from your parsed list`);
+    risks.push(`The job text names none of your skills`);
   }
 
   // Title Weight (20%)
   let titleWeight = 0;
   if ((profile.preferredTitles || []).some(t => job.title.toLowerCase().includes(t.toLowerCase()))) {
     titleWeight = 20;
-    reasons.push("Perfect match for one of your targeted role titles");
+    reasons.push("It is one of the job titles you want");
   } else if ((profile.preferredTitles || []).some(t => jobText.includes(t.toLowerCase()))) {
     titleWeight = 10;
-    reasons.push("Role description aligns closely with interests");
+    reasons.push("The job text mentions a job title you want");
   } else {
-    risks.push("Job title is outside of your preferred titles list");
+    risks.push("The job title is not on your list");
   }
 
   // Seniority Match Weight (15%)
@@ -210,10 +210,10 @@ export function scoreJobMatch(profile: UserProfile, job: JobPosting): JobMatch {
     const diff = Math.abs(jobSeniorityIndex - candidateSeniorityIndex);
     if (diff === 0) {
       seniorityWeight = 15;
-      reasons.push(`Good match for your ${profile.seniority} level experience`);
+      reasons.push(`It asks for your level (${profile.seniority})`);
     } else {
       seniorityWeight = 5;
-      risks.push(`Seniority mismatch: Job asks for different experience depth`);
+      risks.push("It asks for a different level of experience");
     }
   }
 
@@ -224,33 +224,33 @@ export function scoreJobMatch(profile: UserProfile, job: JobPosting): JobMatch {
   
   if (isRemotePreferred && isJobRemote) {
     locationWeight = 10;
-    reasons.push("Offers full remote flexibility as preferred");
+    reasons.push("You can work from home");
   } else if (!isRemotePreferred && profile.targetCityOrRemote && job.location.toLowerCase().includes(profile.targetCityOrRemote.toLowerCase())) {
     locationWeight = 10;
-    reasons.push(`Located directly in your target city: ${profile.targetCityOrRemote}`);
+    reasons.push(`It is in ${profile.targetCityOrRemote}`);
   } else if (profile.workModePreference === "any" || !profile.workModePreference) {
     locationWeight = 10;
-    reasons.push("Matches work mode availability setup");
+    reasons.push("You are open to working from home or on site");
   } else {
     locationWeight = 3;
     risks.push(!job.remoteType || job.remoteType === "unknown"
       ? "The page doesn't say whether remote work is possible"
-      : `Workplace setup (${job.remoteType}) might require on-site presence`);
+      : job.remoteType === "remote" ? "It is remote, which is not your first choice" : "You may have to work on site");
   }
 
   // Language Weight (10%)
   let languageWeight = 10;
   if (requiresGerman && candidateSpeaksGerman) {
-    reasons.push("Meets required German language fluency criteria");
+    reasons.push("It asks for German, and you speak it");
   } else if (!requiresGerman) {
-    reasons.push("No explicit non-fluent language barriers found");
+    reasons.push("We found no German requirement");
   }
 
   // Salary Weight (5%)
   let salaryWeight = 5;
   if (profile.minSalary && maxJobSalary && maxJobSalary < profile.minSalary * 1.1) {
     salaryWeight = 2;
-    risks.push("Salary is close to your absolute minimum expectation limit");
+    risks.push("The salary is close to your minimum");
   }
 
   // Freshness (5%)
@@ -258,9 +258,9 @@ export function scoreJobMatch(profile: UserProfile, job: JobPosting): JobMatch {
   const daysOld = (Date.now() - new Date(job.datePosted).getTime()) / (1000 * 60 * 60 * 24);
   if (daysOld > 14) {
     freshnessWeight = 2;
-    risks.push("Listing was posted over 14 days ago");
+    risks.push("It was listed more than two weeks ago");
   } else {
-    reasons.push("Fresh posting, loaded in the last two weeks");
+    reasons.push("Listed or found in the last two weeks");
   }
 
   const finalScore = Math.min(Math.round(skillsWeight + titleWeight + seniorityWeight + locationWeight + languageWeight + salaryWeight + freshnessWeight), 100);

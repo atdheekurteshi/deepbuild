@@ -1,6 +1,6 @@
-export const ARTIFACT_ERROR='This tool could not finish. Your saved results have not changed. Please try again.';
-export const ARTIFACT_CANCELLED='Request cancelled. You can try again when ready.';
-export const ARTIFACT_TIMEOUT='This tool took too long. Your saved results have not changed. You can try again when ready.';
+export const ARTIFACT_ERROR='This did not work. Your saved jobs have not changed. Please try again.';
+export const ARTIFACT_CANCELLED='Cancelled. You can try again anytime.';
+export const ARTIFACT_TIMEOUT='This took too long. Your saved jobs have not changed. Please try again.';
 export const ARTIFACT_DEADLINE_MS=45_000;
 /** An abort cannot recall server processing; only the current owner may publish. */
 export function createArtifactOperation(){

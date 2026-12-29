@@ -1,12 +1,12 @@
 import React, { useId, useState } from "react";
-import { AlertCircle, CheckCircle, Plus } from "lucide-react";
+import { AlertCircle, CheckCircle, Link2, Plus } from "lucide-react";
 import { auth } from "../lib/firebase";
 import { validateRankedResults, type RankedListing } from "../lib/rankedResults";
 import { refreshRequest } from "../lib/refreshRequest";
 import { UserProfile } from "../types";
 
 const inputClass =
-  "w-full min-h-[48px] px-4 py-3 bg-gray-50 border border-gray-200 rounded-2xl text-sm font-medium text-gray-900 placeholder:text-gray-500 outline-none focus:ring-2 focus:ring-gray-900";
+  "w-full min-h-[48px] px-4 py-3 bg-gray-50 border border-gray-200 rounded-2xl text-sm font-medium text-gray-900 placeholder:text-gray-500 outline-none focus:ring-2 focus:ring-indigo-500";
 
 const looksLikeLink = (value: string) => /^(https?:\/\/)?[^\s/]+[.:][^\s]+$/i.test(value.trim());
 
@@ -73,9 +73,16 @@ export function AddJobByUrl({ profile, onAdded }: { profile: UserProfile; onAdde
   };
 
   return (
-    <section aria-labelledby={`${id}-heading`} className="mb-8">
-      <h2 id={`${id}-heading`} className="font-bold text-gray-900">Found a job yourself?</h2>
-      <p className="mb-3 text-sm text-gray-600">Paste its link and we'll score it against your CV.</p>
+    <section aria-labelledby={`${id}-heading`} className="mb-6 p-4 sm:p-6 bg-white border border-gray-200/70 rounded-3xl">
+      <div className="flex items-center gap-3 mb-3 sm:mb-4">
+        <div className="hidden sm:block p-3 bg-indigo-50 text-indigo-600 rounded-2xl">
+          <Link2 size={20} aria-hidden="true" />
+        </div>
+        <div>
+          <h2 id={`${id}-heading`} className="font-bold text-gray-900">Found a job yourself?</h2>
+          <p className="text-sm text-gray-600">Paste its link and we'll score it against your CV.</p>
+        </div>
+      </div>
 
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
         <div className="flex gap-2 sm:gap-3">
@@ -93,7 +100,7 @@ export function AddJobByUrl({ profile, onAdded }: { profile: UserProfile; onAdde
           <button
             type="submit"
             disabled={!isReady || isAdding}
-            className="shrink-0 min-h-[48px] px-4 sm:px-6 py-3 bg-gray-900 text-white rounded-2xl text-sm font-bold whitespace-nowrap flex items-center justify-center gap-2 hover:bg-gray-700 transition-all disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-gray-900 focus:ring-offset-2"
+            className="shrink-0 min-h-[48px] px-4 sm:px-6 py-3 bg-indigo-600 text-white rounded-2xl text-sm font-bold whitespace-nowrap flex items-center justify-center gap-2 hover:bg-indigo-700 transition-all active:scale-95 disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
           >
             <Plus size={16} aria-hidden="true" />
             <span>{isAdding ? "Reading..." : "Add job"}</span>

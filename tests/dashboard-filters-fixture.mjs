@@ -33,7 +33,7 @@ export const calendarFollowUpMatches=[
  {id:'date-only',title:'Date-only follow-up due today',matchData:{status:'offer',followUpDate:'2026-11-28'}},
  {id:'invalid-day',title:'Invalid stored calendar date',matchData:{status:'applied',followUpDate:'2026-02-30'}},
 ];
-export const iconNames=['AlertCircle','ChevronDown','RefreshCw','Save','SlidersHorizontal'];
+export const iconNames=['AlertCircle','BellRing','Briefcase','ChevronDown','Clock','MessageSquare','RefreshCw','Save','Search','SlidersHorizontal','Star','XCircle'];
 
 export async function buildDashboardFixture(matches=fixtureMatches){
  const result=await build({bundle:true,write:false,platform:'browser',format:'iife',stdin:{

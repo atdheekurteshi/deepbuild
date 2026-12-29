@@ -3,11 +3,11 @@ import { test } from 'node:test';
 import { sourceHealthWarning } from '../src/lib/sourceHealth.ts';
 const header = overrides => JSON.stringify({coverage:'greenhouse_lever_ashby',status:'partial',attempted:2,successful:1,failed:1,skipped:0,...overrides});
 test('partial failures and skipped entries use fixed warning copy', () => {
-  assert.match(sourceHealthWarning(header({})),/results may be incomplete/);
-  assert.match(sourceHealthWarning(header({successful:2,failed:0,skipped:1})),/results may be incomplete/);
+  assert.match(sourceHealthWarning(header({})),/some jobs may be missing/);
+  assert.match(sourceHealthWarning(header({successful:2,failed:0,skipped:1})),/some jobs may be missing/);
 });
 test('unavailable warns without hiding results from other sources', () => {
-  assert.match(sourceHealthWarning(header({status:'unavailable',successful:0,failed:2})),/other sources may still appear/);
+  assert.match(sourceHealthWarning(header({status:'unavailable',successful:0,failed:2})),/jobs from other places/);
 });
 test('healthy and cache/no-attempt responses clear the warning', () => {
   assert.equal(sourceHealthWarning(header({status:'ok',successful:2,failed:0})),null);

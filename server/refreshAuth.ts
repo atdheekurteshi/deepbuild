@@ -10,10 +10,10 @@ export function requireRefreshOwner(verify:(token:string)=>Promise<{uid:string}>
   try {
    const identity=await verify(token);uid=identity.uid;
    if(typeof uid!=='string' || !uid || uid.length>128 || /[\s/\u0000-\u001f]/.test(uid))throw Error('Invalid identity');
-  }catch{return res.status(401).json({error:'Your session could not be verified. Sign in again to refresh results.'});}
+  }catch{return res.status(401).json({error:'Please sign in again, then search.'});}
   const body=req.body;
   if(!body || typeof body!=='object' || Array.isArray(body))return res.status(400).json({error:'A candidate profile is required.'});
-  if((body.userId!==undefined && body.userId!==uid) || (body.profile?.userId!==undefined && body.profile.userId!==uid))return res.status(403).json({error:'This profile belongs to another account. Reload your own profile.'});
+  if((body.userId!==undefined && body.userId!==uid) || (body.profile?.userId!==undefined && body.profile.userId!==uid))return res.status(403).json({error:'You switched accounts. Reload the page.'});
   if(!body.profile || typeof body.profile!=='object' || Array.isArray(body.profile))return res.status(400).json({error:'A candidate profile is required.'});
   // All downstream cache queries and persistence use the verified identity.
   req.body={...body,userId:uid,profile:{...body.profile,userId:uid}};

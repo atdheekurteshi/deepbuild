@@ -1,4 +1,4 @@
-export const ARTIFACT_SCHEMA_ERROR='The tool returned an incomplete result. Your saved results are unchanged. Please try again.';
+export const ARTIFACT_SCHEMA_ERROR='The draft was incomplete. Your saved jobs have not changed. Please try again.';
 export const MAX_ARTIFACT_BYTES=128000;
 type Shape=Record<string,'text'|'score'|{list:'text'|Shape;min?:number}>;
 const list={list:'text'} as const;

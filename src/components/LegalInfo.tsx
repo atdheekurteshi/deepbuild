@@ -3,7 +3,7 @@ import { DialogFocus } from "./DialogFocus";
 
 export default function LegalInfo({ page, onClose }: { page: "terms" | "imprint"; onClose: () => void }) {
   return (
-    <div className="fixed inset-0 bg-black/40 z-[80] flex items-end sm:items-center justify-center sm:p-6">
+    <div className="fixed inset-0 bg-black/40 backdrop-blur-sm z-[80] flex items-end sm:items-center justify-center sm:p-6">
       <div role="dialog" aria-modal="true" aria-labelledby="legal-title"
         className="bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl w-full max-w-2xl max-h-[92dvh] flex flex-col overflow-hidden">
         <DialogFocus />
@@ -20,7 +20,7 @@ export default function LegalInfo({ page, onClose }: { page: "terms" | "imprint"
                 <a className="underline" href={`mailto:${OPERATOR.email}`}>{OPERATOR.email}</a></address>}
         </div>
         <div className="p-5 sm:p-8">
-          <button type="button" autoFocus data-dialog-close onClick={onClose} className="w-full py-4 bg-gray-900 text-white rounded-2xl font-bold hover:bg-gray-700">Close</button>
+          <button type="button" autoFocus data-dialog-close onClick={onClose} className="w-full py-4 bg-indigo-600 text-white rounded-2xl font-bold hover:bg-indigo-700">Close</button>
         </div>
       </div>
     </div>

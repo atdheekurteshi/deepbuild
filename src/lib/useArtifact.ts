@@ -13,9 +13,9 @@ export function useArtifact(type:string,profile:any,job:any,request:(init:Reques
  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;controls.current=null;};},[]);
  useEffect(()=>{let live=true;const uid=auth.currentUser?.uid;const current=()=>live&&mounted.current&&!!uid&&auth.currentUser?.uid===uid;
   setData(null);setError('');setLoading(true);
-  if(!uid||profile?.userId!==uid){setLoading(false);setError('Sign in and reload your profile before using this tool.');return;}
+  if(!uid||profile?.userId!==uid){setLoading(false);setError('Sign in and reload the page to use this.');return;}
   if(!hasProcessingConsent(profile)){setLoading(false);setError(PROCESSING_CONSENT_ERROR);return;}
-  const unsubscribe=onAuthStateChanged(auth,user=>{if(!live||!mounted.current)return;if(user?.uid!==uid){operation.current.cancel();setData(null);setLoading(false);setError('Account changed. Close this tool and reload your profile.');}},()=>{if(!live||!mounted.current)return;operation.current.cancel();setData(null);setLoading(false);setError('Your session could not be verified. Close this tool and sign in again.');});
+  const unsubscribe=onAuthStateChanged(auth,user=>{if(!live||!mounted.current)return;if(user?.uid!==uid){operation.current.cancel();setData(null);setLoading(false);setError('You switched accounts. Close this window and reload the page.');}},()=>{if(!live||!mounted.current)return;operation.current.cancel();setData(null);setLoading(false);setError('Close this window and sign in again.');});
   void operation.current.run(signal=>request({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({type,profile,job}),signal}),current,value=>setData({value,profile,job,uid,type,request}),setError,()=>setLoading(false));
   return()=>{live=false;unsubscribe();operation.current.cancel();};
  },[type,profile,job,attempt,request]);

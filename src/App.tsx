@@ -32,22 +32,34 @@ import { UserProfile, JobPosting, JobMatch } from "./types";
 import {
   Search,
   FileText,
+  Briefcase,
   CheckCircle,
   ChevronRight,
   X,
+  BrainCircuit,
   Loader2,
   Save,
   Clock,
   XCircle,
   ChevronDown,
   Calendar,
+  MessageSquare,
   Edit3,
+  Star,
+  Shield,
   Info,
   AlertCircle,
   Upload,
+  BellRing,
   ChevronLeft,
+  FileEdit,
+  Sparkles,
+  DollarSign,
+  Send,
   FileCheck,
+  Plane,
   Copy,
+  BookOpen,
   Target,
   ExternalLink,
   RefreshCw,
@@ -118,11 +130,11 @@ const trackEvent = async (userId: string, type: string, metadata: any = {}) => {
 // Optional requests use the same captured identity/consent checks as refresh.
 async function profileArtifactFetch(init:RequestInit){
   const body=JSON.parse(String(init.body||'{}')),session=auth.currentUser;
-  if(!session)throw Error('Sign in before using optional AI tools.');
+  if(!session)throw Error('Sign in to use these tools.');
   const uid=session.uid,request=await refreshRequest(session,body.profile,()=>auth.currentUser?.uid===uid);
   if(init.signal?.aborted)throw new DOMException('Cancelled','AbortError');
   const response=await fetch('/api/generate-artifact',{...init,headers:{...(init.headers as any),...(request.headers as any)},body:JSON.stringify({...body,userId:uid})});
-  if(!response.ok)throw Error(response.status===403?'Review processing consent in privacy settings before using AI tools.':'Optional AI request was not confirmed. Your saved data is unchanged.');
+  if(!response.ok)throw Error(response.status===403?'Allow CV processing in your privacy settings to use these tools.':'This did not work. Your saved data has not changed. Please try again.');
   const value=await readArtifact(body.type,response,init.signal||undefined);
   return new Response(JSON.stringify(value),{status:200,headers:{'Content-Type':'application/json'}});
 }
@@ -148,19 +160,19 @@ export const CVInput = ({ onParse, onTextChange,parseBlocked=false }: {
 
   const cvGuard=React.useRef(createCvOperationGuard());
   useEffect(()=>()=>cvGuard.current.cancel(),[]);
-  const cancelCv=()=>{cvGuard.current.cancel();setIsFileLoading(false);setIsLoading(false);setFileSuccess(null);setError('CV processing cancelled. Your text is kept. Already transmitted data or a save in progress cannot be recalled; reload your saved profile before retrying an uncertain save.');};
+  const cancelCv=()=>{cvGuard.current.cancel();setIsFileLoading(false);setIsLoading(false);setFileSuccess(null);setError('Cancelled. Your text is still here. If your CV was already sent, it may still be saved. Reload the page to check before you try again.');};
   const handleFileUpload = async (file:File) => {
     if(!file||cvGuard.current.pending())return;
-    if(!consent.processing){setError('Please agree to CV processing before uploading.');return;}
+    if(!consent.processing){setError('Tick the box first, so we may read your CV.');return;}
     try{cvFileKind(file.name,file.type,file.size);}catch(error){setError((error as Error).message);return;}
     const operation=cvGuard.current.begin();if(!operation)return;
     setError(null);setIsFileLoading(true);setFileSuccess(null);
     try{
       const session=auth.currentUser;const headers=await cvRequestHeaders(session,operation,()=>auth.currentUser?.uid===session?.uid);
       const data=await readCvReceipt('/api/parse-cv-file',{method:'POST',headers:{...headers,'Content-Type':file.type||'application/octet-stream','X-File-Name':encodeURIComponent(file.name),'X-CV-Processing-Consent':'true'},body:file},operation);
-      if(auth.currentUser?.uid!==session?.uid)throw Error('Account changed. Reload your own CV before retrying.');
-      const extracted=cvText(data?.text);operation.check();setText(extracted);onTextChange();setFileSuccess(`Successfully loaded text from "${file.name}"!`);
-    }catch(error){if(operation.current())setError(error instanceof Error?error.message:'File extraction was not confirmed. Your text is kept.');}
+      if(auth.currentUser?.uid!==session?.uid)throw Error('You switched accounts. Reload the page and add your CV again.');
+      const extracted=cvText(data?.text);operation.check();setText(extracted);onTextChange();setFileSuccess(`We read the text from "${file.name}". Check it below.`);
+    }catch(error){if(operation.current())setError(error instanceof Error?error.message:"We couldn't read this file. Your text is still here.");}
     finally{if(operation.current())setIsFileLoading(false);operation.finish();}
   };
 
@@ -198,8 +210,8 @@ export const CVInput = ({ onParse, onTextChange,parseBlocked=false }: {
         tips: [
           {
             id: "empty",
-            title: "Real-Time Optimization Checklist",
-            description: "Start pasting your resume to instantly check summary sections, metric quantification, active vocabulary, and formatting suggestions.",
+            title: "Tips for your CV",
+            description: "Paste your CV and we check it for a summary, numbers, active verbs, skills and length.",
             status: "neutral" as const
           }
         ]
@@ -214,15 +226,15 @@ export const CVInput = ({ onParse, onTextChange,parseBlocked=false }: {
       currentScore += 20;
       tips.push({
         id: "summary",
-        title: "Professional Summary Block",
-        description: "Excellent: Introductory summary highlights your key expertise and career targets right away.",
+        title: "You have a summary",
+        description: "Recruiters can see right away who you are and what you want.",
         status: "success" as const
       });
     } else {
       tips.push({
         id: "summary",
-        title: "Add a Summary Section",
-        description: "Tip: Start your CV with a brief professional summary (3-4 sentences) outlining your core value proposition.",
+        title: "Add a short summary",
+        description: "Start with three or four sentences on what you do, how long you have done it and what you want next.",
         status: "warning" as const
       });
     }
@@ -240,15 +252,15 @@ export const CVInput = ({ onParse, onTextChange,parseBlocked=false }: {
       currentScore += 25;
       tips.push({
         id: "quantify",
-        title: "Impact Quantification Found",
-        description: `Great job! We found ${totalMetricsCount} metrics or numbers that quantify achievements and show proven scale.`,
+        title: "You use numbers",
+        description: `We found ${totalMetricsCount} numbers. They help recruiters judge how big your work was.`,
         status: "success" as const
       });
     } else {
       tips.push({
         id: "quantify",
-        title: "Quantify Accomplishments",
-        description: "Tip: Use metrics or numbers describing your impact (e.g., 'reduced runtime by 22%', 'led a group of 3 developers', 'saved $10k annually').",
+        title: "Add numbers",
+        description: "Say how much, how many or how fast. For example: 'led a team of 3' or 'cut loading time by 22%'.",
         status: "warning" as const
       });
     }
@@ -265,15 +277,15 @@ export const CVInput = ({ onParse, onTextChange,parseBlocked=false }: {
       currentScore += 25;
       tips.push({
         id: "verbs",
-        title: "Strong Action Language",
-        description: `Awesome: You've utilized active language (e.g., ${foundVerbs.slice(0, 3).join(", ")}) to convey accomplishments.`,
+        title: "You say what you did",
+        description: `You use clear verbs, such as ${foundVerbs.slice(0, 3).join(", ")}.`,
         status: "success" as const
       });
     } else {
       tips.push({
         id: "verbs",
-        title: "Start with Action Verbs",
-        description: "Tip: Start career task highlights with active verbs like 'Designed', 'Launched', 'Improved' to show strong leadership. Avoid passive phrasing.",
+        title: "Say what you did",
+        description: "Start each point with a verb, such as 'designed', 'built' or 'improved'.",
         status: "warning" as const
       });
     }
@@ -284,15 +296,15 @@ export const CVInput = ({ onParse, onTextChange,parseBlocked=false }: {
       currentScore += 15;
       tips.push({
         id: "skills",
-        title: "Skills & Core Competencies",
-        description: "Excellent: Dedicated skill listings make it easy for applicant tracking systems to categorize your expertise.",
+        title: "You list your skills",
+        description: "A skills list is easy to find for recruiters and for the software they use.",
         status: "success" as const
       });
     } else {
       tips.push({
         id: "skills",
-        title: "Dedicated Skills Section",
-        description: "Tip: Group your core competencies (such as 'React, Node.js, Python') under a clear 'Skills' heading.",
+        title: "Add a skills list",
+        description: "Put your skills together under the heading 'Skills'.",
         status: "warning" as const
       });
     }
@@ -305,15 +317,15 @@ export const CVInput = ({ onParse, onTextChange,parseBlocked=false }: {
       if (cvText.length < 250) {
         tips.push({
           id: "length",
-          title: "Content Too Brief",
-          description: "Warning: Your text structure seems a bit sparse. Ensure you add robust context to yield accurate candidate matching.",
+          title: "Your CV is very short",
+          description: "Add more about your jobs and skills. We need it to find jobs that fit.",
           status: "warning" as const
         });
       } else if (cvText.length > 8000) {
         tips.push({
           id: "length",
-          title: "Optimize CV Length",
-          description: "Warning: Extremely long CVs could get truncated. Target 1-2 pages (approx. 4,000-6,000 characters) for maximum retention.",
+          title: "Your CV is very long",
+          description: "One or two pages are enough for most jobs.",
           status: "warning" as const
         });
       }
@@ -328,7 +340,7 @@ export const CVInput = ({ onParse, onTextChange,parseBlocked=false }: {
     if (parseBlocked || cvGuard.current.pending()) return;
     try{cvText(text);}catch(error){setError((error as Error).message);return;}
     if (!consent.processing) {
-      setError("Please agree to the processing of your CV data.");
+      setError("Tick the box first, so we may read your CV.");
       return;
     }
 
@@ -344,27 +356,27 @@ export const CVInput = ({ onParse, onTextChange,parseBlocked=false }: {
         supportAccessGranted: false
       },operation);
     } catch (err: any) {
-      if(operation.current())setError(err.message || "CV processing was not confirmed. Your text is kept.");
+      if(operation.current())setError(err.message || "We couldn't read your CV. Your text is still here.");
     } finally {
       if(operation.current())setIsLoading(false);operation.finish();
     }
   };
 
   return (
-    <div className="max-w-2xl mx-auto">
-      <h1 className="text-3xl font-bold text-gray-900 leading-tight">Add your CV</h1>
+    <div className="max-w-2xl mx-auto p-5 sm:p-8 bg-white border border-gray-200/70 rounded-3xl shadow-sm">
+      <h1 className="text-2xl font-bold text-gray-900 tracking-tight">Add your CV</h1>
       <p className="mt-1 text-gray-600">We read your skills and experience from it to find jobs that fit.</p>
 
-      <label htmlFor="gdpr-consent" className={`my-5 flex items-start gap-3 p-4 rounded-2xl border cursor-pointer transition-colors ${consent.processing ? 'border-gray-300 bg-white' : 'border-sign bg-sign-soft'}`}>
+      <label htmlFor="gdpr-consent" className={`my-5 flex items-start gap-3 p-4 rounded-2xl border cursor-pointer transition-colors ${consent.processing ? 'border-emerald-200 bg-emerald-50/60' : 'border-indigo-200 bg-indigo-50/60'}`}>
         <input
           type="checkbox"
           id="gdpr-consent"
           checked={consent.processing}
           onChange={(e) => {if(!e.target.checked){if(cvGuard.current.pending())cancelCv();setFileSuccess(null);}setConsent({...consent, processing: e.target.checked});}}
-          className="mt-0.5 w-5 h-5 shrink-0 accent-gray-900"
+          className="mt-0.5 w-5 h-5 shrink-0 accent-indigo-600"
         />
         <span className="text-sm text-gray-800 leading-relaxed">
-          I agree that my CV will be processed to extract profile data and generate job matches. <span className="font-semibold">(Required)</span>
+          I agree that DACH Matcher reads my CV and uses it to find jobs for me. <span className="font-semibold">(Required)</span>
         </span>
       </label>
 
@@ -374,24 +386,24 @@ export const CVInput = ({ onParse, onTextChange,parseBlocked=false }: {
         onDragLeave={handleDrag}
         onDrop={handleDrop}
         className={`mb-4 p-5 sm:p-8 border-2 border-dashed rounded-2xl flex flex-col items-center text-center transition-colors ${
-          dragActive ? "border-gray-900 bg-sign-soft" : "border-gray-300 bg-gray-50"
+          dragActive ? "border-indigo-500 bg-indigo-50" : "border-gray-300 bg-gray-50"
         }`}
       >
         {isFileLoading ? (
           <>
-            <div aria-hidden="true" className="h-8 w-48 rounded-lg bg-sign-soft animate-pulse mb-2" />
-            <p className="text-sm font-medium text-gray-900">Reading your file...</p>
+            <div aria-hidden="true" className="h-8 w-48 rounded-lg bg-indigo-100 animate-pulse mb-2" />
+            <p className="text-sm font-medium text-indigo-700">Reading your file...</p>
           </>
         ) : (
           <>
-            <button type="button" disabled={isLoading||isFileLoading||!consent.processing} onClick={()=>fileInputRef.current?.click()} className="w-full sm:w-auto min-h-12 px-6 rounded-2xl bg-white border border-gray-300 font-semibold text-gray-900 hover:border-gray-900 hover:text-gray-900 flex items-center justify-center gap-2 disabled:opacity-60">
+            <button type="button" disabled={isLoading||isFileLoading||!consent.processing} onClick={()=>fileInputRef.current?.click()} className="w-full sm:w-auto min-h-12 px-6 rounded-2xl bg-white border border-gray-300 shadow-xs font-semibold text-gray-900 hover:border-indigo-400 hover:text-indigo-700 flex items-center justify-center gap-2 disabled:opacity-60">
               <Upload size={18} aria-hidden="true" />
               Choose CV file
             </button>
             <p className="mt-2 text-sm text-gray-600">
               PDF, Word (DOCX) or text file<span className="hidden sm:inline">. You can also drop it here</span>
             </p>
-            {!consent.processing && <p className="mt-1 text-sm font-medium text-gray-900">Tick the box above first</p>}
+            {!consent.processing && <p className="mt-1 text-sm font-medium text-indigo-700">Tick the box above first</p>}
           </>
         )}
       </div>
@@ -413,7 +425,7 @@ export const CVInput = ({ onParse, onTextChange,parseBlocked=false }: {
         </div>
       )}
 
-      {(isFileLoading||isLoading)&&<div><p role="status">Waiting for CV processing confirmation...</p><button type="button" onClick={cancelCv} className="underline px-4 py-3">Cancel CV processing</button></div>}
+      {(isFileLoading||isLoading)&&<div><p role="status">Reading your CV. This can take a moment.</p><button type="button" onClick={cancelCv} className="underline px-4 py-3">Cancel</button></div>}
       <p className="mb-2 text-sm font-semibold text-gray-700">Or paste the text of your CV</p>
       <textarea
         aria-label="CV text"
@@ -424,7 +436,7 @@ export const CVInput = ({ onParse, onTextChange,parseBlocked=false }: {
           if (error) setError(null);
           onTextChange();
         }}
-        className="w-full h-44 sm:h-56 p-5 border border-gray-200 rounded-2xl focus:ring-2 focus:ring-gray-900 focus:border-transparent outline-none transition-all font-sans text-sm resize-none mb-4"
+        className="w-full h-44 sm:h-56 p-5 border border-gray-200 rounded-2xl focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none transition-all font-sans text-sm resize-none mb-4"
         maxLength={MAX_CV_TEXT}
         disabled={isLoading}
         placeholder="Paste CV text here..."
@@ -434,6 +446,7 @@ export const CVInput = ({ onParse, onTextChange,parseBlocked=false }: {
         <details className="mb-4 rounded-2xl border border-gray-200 px-4 py-3 group">
           <summary className="min-h-11 flex items-center justify-between gap-3 cursor-pointer list-none [&::-webkit-details-marker]:hidden">
             <span className="flex items-center gap-2 text-sm font-semibold text-gray-900">
+              <Sparkles size={16} className="text-indigo-600" aria-hidden="true" />
               Tips to improve your CV
             </span>
             <span className="flex items-center gap-2 text-sm text-gray-600">
@@ -445,7 +458,7 @@ export const CVInput = ({ onParse, onTextChange,parseBlocked=false }: {
             <motion.div
               initial={{ width: 0 }}
               animate={{ width: `${score}%` }}
-              className={`h-full ${score >= 80 ? 'bg-emerald-500' : score >= 50 ? 'bg-amber-400' : 'bg-gray-900'}`}
+              className={`h-full ${score >= 80 ? 'bg-emerald-500' : score >= 50 ? 'bg-amber-400' : 'bg-indigo-500'}`}
               transition={{ duration: 0.4 }}
             />
           </div>
@@ -458,8 +471,8 @@ export const CVInput = ({ onParse, onTextChange,parseBlocked=false }: {
                 tip.status === "success"
                   ? "bg-emerald-50/50 border-emerald-100 text-emerald-800"
                   : tip.status === "warning"
-                  ? "bg-amber-50/60 border-amber-100 text-gray-700"
-                  : "bg-white border-gray-100 text-gray-500"
+                  ? "bg-amber-50/60 border-amber-100 text-slate-700"
+                  : "bg-white border-slate-100 text-slate-500"
               }`}
             >
               <div className="mt-0.5 shrink-0">
@@ -468,12 +481,12 @@ export const CVInput = ({ onParse, onTextChange,parseBlocked=false }: {
                 ) : tip.status === "warning" ? (
                   <Info size={15} className="text-amber-700" />
                 ) : (
-                  <FileText size={15} className="text-gray-400" />
+                  <FileText size={15} className="text-slate-400" />
                 )}
               </div>
               <div className="flex-1">
-                <span className="font-bold text-gray-800 block mb-0.5">{tip.title}</span>
-                <span className="text-gray-600">{tip.description}</span>
+                <span className="font-bold text-slate-800 block mb-0.5">{tip.title}</span>
+                <span className="text-slate-600">{tip.description}</span>
               </div>
             </div>
           ))}
@@ -489,7 +502,7 @@ export const CVInput = ({ onParse, onTextChange,parseBlocked=false }: {
             id="alerts-consent"
             checked={consent.alerts}
             onChange={(e) => setConsent({...consent, alerts: e.target.checked})}
-            className="mt-0.5 w-5 h-5 shrink-0 accent-gray-900"
+            className="mt-0.5 w-5 h-5 shrink-0 accent-indigo-600"
           />
           Email me when new jobs match my profile, once alerts are available. We don't send any yet.
         </label>
@@ -499,7 +512,7 @@ export const CVInput = ({ onParse, onTextChange,parseBlocked=false }: {
             id="retention-consent"
             checked={consent.retention}
             onChange={(e) => setConsent({...consent, retention: e.target.checked})}
-            className="mt-0.5 w-5 h-5 shrink-0 accent-gray-900"
+            className="mt-0.5 w-5 h-5 shrink-0 accent-indigo-600"
           />
           Keep my account and data until I haven't used the app for 1 year. If unchecked, they are deleted after 30 days without use.
         </label>
@@ -517,11 +530,11 @@ export const CVInput = ({ onParse, onTextChange,parseBlocked=false }: {
         type="button"
         onClick={handleSubmit}
         disabled={parseBlocked || isLoading || isFileLoading || !text.trim() || !consent.processing}
-        className="w-full bg-gray-900 hover:bg-gray-700 disabled:opacity-50 text-white py-4 rounded-2xl font-bold transition-all flex items-center justify-center space-x-2"
+        className="w-full bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white py-4 rounded-2xl font-bold transition-all flex items-center justify-center space-x-2 active:scale-[0.98] shadow-lg shadow-indigo-100"
       >
         {isLoading ? (
           <>
-            <span aria-hidden="true" className="w-5 h-5 rounded bg-sign-soft animate-pulse" />
+            <span aria-hidden="true" className="w-5 h-5 rounded bg-indigo-200 animate-pulse" />
             <span>Reading your CV...</span>
           </>
         ) : (
@@ -600,28 +613,31 @@ export const PreferencesForm = ({ profile, onSave, onFindJobs, setView }: {
       await onSave({ ...profile, ...formData, updatedAt: new Date().toISOString() } as UserProfile);
       setSaveSuccess(true);
     } catch (err: any) {
-      setSaveError(err.message || "Failed to save preferences.");
+      setSaveError(err.message || "We couldn't save your preferences. Please try again.");
     } finally {
       saveBusy.current=false;setIsSaving(false);
     }
   };
 
   return (
-    <div className="max-w-3xl mx-auto">
-      <h1 className="text-3xl font-bold text-gray-900 leading-tight">What are you looking for?</h1>
+    <div className="max-w-3xl mx-auto p-5 sm:p-8 bg-white border border-gray-200/70 rounded-3xl shadow-sm">
+      <h1 className="text-2xl font-bold text-gray-900 tracking-tight">What are you looking for?</h1>
       <p className="mt-1 mb-8 text-gray-600">The more you tell us, the better the jobs fit. You can change this anytime.</p>
 
       <form onSubmit={handleSubmit}><fieldset disabled={isSaving} className="space-y-10">
         <section className="space-y-6">
-          <h2 className="pt-6 border-t border-gray-200 text-xl font-bold text-gray-900">Where and how</h2>
+          <h2 className="text-lg font-bold text-gray-900 flex items-center space-x-2">
+            <span className="w-1.5 h-5 bg-indigo-600 rounded-full"></span>
+            <span>Where and how</span>
+          </h2>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div className="space-y-2">
-              <label htmlFor="preference-targetCountry" className="text-sm font-semibold text-gray-700">Target Country</label>
+              <label htmlFor="preference-targetCountry" className="text-sm font-semibold text-gray-700">Country</label>
               <select 
                 id="preference-targetCountry" name="targetCountry" 
                 value={formData.targetCountry} 
                 onChange={handleChange}
-                className="w-full min-h-12 px-4 py-3 bg-white border border-gray-300 rounded-2xl outline-none focus:border-gray-900 focus:ring-2 focus:ring-gray-900/15 text-gray-900"
+                className="w-full min-h-12 px-4 py-3 bg-white border border-gray-300 rounded-2xl outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/30 text-gray-900"
               >
                 <option value="Austria">Austria</option>
                 <option value="Germany">Germany</option>
@@ -631,13 +647,13 @@ export const PreferencesForm = ({ profile, onSave, onFindJobs, setView }: {
             </div>
 
             <div className="space-y-2">
-              <label htmlFor="preference-targetCityOrRemote" className="text-sm font-semibold text-gray-700">Target City</label>
+              <label htmlFor="preference-targetCityOrRemote" className="text-sm font-semibold text-gray-700">City</label>
               <input 
                 id="preference-targetCityOrRemote" name="targetCityOrRemote" 
                 value={formData.targetCityOrRemote} 
                 onChange={handleChange}
                 placeholder="e.g. Vienna, Salzburg"
-                className="w-full min-h-12 px-4 py-3 bg-white border border-gray-300 rounded-2xl outline-none focus:border-gray-900 focus:ring-2 focus:ring-gray-900/15 text-gray-900"
+                className="w-full min-h-12 px-4 py-3 bg-white border border-gray-300 rounded-2xl outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/30 text-gray-900"
               />
             </div>
 
@@ -647,26 +663,26 @@ export const PreferencesForm = ({ profile, onSave, onFindJobs, setView }: {
                 id="preference-workModePreference" name="workModePreference" 
                 value={formData.workModePreference} 
                 onChange={handleChange}
-                className="w-full min-h-12 px-4 py-3 bg-white border border-gray-300 rounded-2xl outline-none focus:border-gray-900 focus:ring-2 focus:ring-gray-900/15 text-gray-900"
+                className="w-full min-h-12 px-4 py-3 bg-white border border-gray-300 rounded-2xl outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/30 text-gray-900"
               >
-                <option value="any">Flexible (Remote/Hybrid/On-site)</option>
-                <option value="remote">Fully Remote Only</option>
-                <option value="hybrid">Hybrid Preferred</option>
-                <option value="on-site">On-site Only</option>
+                <option value="any">Any of these</option>
+                <option value="remote">Only from home</option>
+                <option value="hybrid">Some days from home</option>
+                <option value="on-site">Only at the workplace</option>
               </select>
             </div>
 
             <div className="space-y-2">
-              <label htmlFor="preference-employmentType" className="text-sm font-semibold text-gray-700">Employment Type</label>
+              <label htmlFor="preference-employmentType" className="text-sm font-semibold text-gray-700">Type of job</label>
               <select 
                 id="preference-employmentType" name="employmentType" 
                 value={formData.employmentType} 
                 onChange={handleChange}
-                className="w-full min-h-12 px-4 py-3 bg-white border border-gray-300 rounded-2xl outline-none focus:border-gray-900 focus:ring-2 focus:ring-gray-900/15 text-gray-900"
+                className="w-full min-h-12 px-4 py-3 bg-white border border-gray-300 rounded-2xl outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/30 text-gray-900"
               >
                 <option value="full-time">Full-time</option>
                 <option value="part-time">Part-time</option>
-                <option value="freelance">Freelance / Contract</option>
+                <option value="freelance">Freelance or contract</option>
                 <option value="internship">Internship</option>
               </select>
             </div>
@@ -674,7 +690,10 @@ export const PreferencesForm = ({ profile, onSave, onFindJobs, setView }: {
         </section>
 
         <section className="space-y-6">
-          <h2 className="pt-6 border-t border-gray-200 text-xl font-bold text-gray-900">Job and salary</h2>
+          <h2 className="text-lg font-bold text-gray-900 flex items-center space-x-2">
+            <span className="w-1.5 h-5 bg-indigo-600 rounded-full"></span>
+            <span>Job and salary</span>
+          </h2>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div className="space-y-2">
               <label htmlFor="preference-seniority" className="text-sm font-semibold text-gray-700">Experience level</label>
@@ -682,13 +701,13 @@ export const PreferencesForm = ({ profile, onSave, onFindJobs, setView }: {
                 id="preference-seniority" name="seniority" 
                 value={formData.seniority} 
                 onChange={handleChange}
-                className="w-full min-h-12 px-4 py-3 bg-white border border-gray-300 rounded-2xl outline-none focus:border-gray-900 focus:ring-2 focus:ring-gray-900/15 text-gray-900"
+                className="w-full min-h-12 px-4 py-3 bg-white border border-gray-300 rounded-2xl outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/30 text-gray-900"
               >
                 <option value="junior">Junior</option>
-                <option value="mid">Mid-Level</option>
+                <option value="mid">Mid-level</option>
                 <option value="senior">Senior</option>
-                <option value="lead">Lead / Architect</option>
-                <option value="executive">Director / VP / C-Level</option>
+                <option value="lead">Lead or architect</option>
+                <option value="executive">Director or higher</option>
               </select>
             </div>
 
@@ -701,7 +720,7 @@ export const PreferencesForm = ({ profile, onSave, onFindJobs, setView }: {
                   min={0} max={100000000} name="minSalary" 
                   value={formData.minSalary} 
                   onChange={handleChange}
-                  className="w-full min-h-12 px-4 py-3 pl-9 bg-white border border-gray-300 rounded-2xl outline-none focus:border-gray-900 focus:ring-2 focus:ring-gray-900/15 text-gray-900"
+                  className="w-full min-h-12 px-4 py-3 pl-9 bg-white border border-gray-300 rounded-2xl outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/30 text-gray-900"
                 />
               </div>
             </div>
@@ -712,18 +731,18 @@ export const PreferencesForm = ({ profile, onSave, onFindJobs, setView }: {
                 id="preference-preferredTitles" values={formData.preferredTitles}
                 onText={(text) => handleArrayChange("preferredTitles", text)}
                 placeholder="e.g. Senior Software Engineer, Technical Lead"
-                className="w-full min-h-12 px-4 py-3 bg-white border border-gray-300 rounded-2xl outline-none focus:border-gray-900 focus:ring-2 focus:ring-gray-900/15 text-gray-900"
+                className="w-full min-h-12 px-4 py-3 bg-white border border-gray-300 rounded-2xl outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/30 text-gray-900"
               />
               <p className="text-sm text-gray-600">Separate several with commas.</p>
             </div>
 
             <div className="md:col-span-2 space-y-2">
-              <label htmlFor="preference-rolesToAvoid" className="text-sm font-semibold text-gray-700">Roles to Avoid</label>
+              <label htmlFor="preference-rolesToAvoid" className="text-sm font-semibold text-gray-700">Jobs you don't want</label>
               <ListInput
                 id="preference-rolesToAvoid" values={formData.rolesToAvoid}
                 onText={(text) => handleArrayChange("rolesToAvoid", text)}
                 placeholder="e.g. Sales, Frontend-only roles"
-                className="w-full min-h-12 px-4 py-3 bg-white border border-gray-300 rounded-2xl outline-none focus:border-gray-900 focus:ring-2 focus:ring-gray-900/15 text-gray-900"
+                className="w-full min-h-12 px-4 py-3 bg-white border border-gray-300 rounded-2xl outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/30 text-gray-900"
               />
               <p className="text-sm text-gray-600">Separate several with commas.</p>
             </div>
@@ -731,7 +750,10 @@ export const PreferencesForm = ({ profile, onSave, onFindJobs, setView }: {
         </section>
 
         <section className="space-y-6">
-          <h2 className="pt-6 border-t border-gray-200 text-xl font-bold text-gray-900">About you</h2>
+          <h2 className="text-lg font-bold text-gray-900 flex items-center space-x-2">
+            <span className="w-1.5 h-5 bg-indigo-600 rounded-full"></span>
+            <span>About you</span>
+          </h2>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div className="space-y-2">
               <label htmlFor="preference-languages" className="text-sm font-semibold text-gray-700">Languages</label>
@@ -739,7 +761,7 @@ export const PreferencesForm = ({ profile, onSave, onFindJobs, setView }: {
                 id="preference-languages" values={formData.languages}
                 onText={(text) => handleArrayChange("languages", text)}
                 placeholder="e.g. English (C2), German (B2)"
-                className="w-full min-h-12 px-4 py-3 bg-white border border-gray-300 rounded-2xl outline-none focus:border-gray-900 focus:ring-2 focus:ring-gray-900/15 text-gray-900"
+                className="w-full min-h-12 px-4 py-3 bg-white border border-gray-300 rounded-2xl outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/30 text-gray-900"
               />
               <p className="text-sm text-gray-600">Separate several with commas.</p>
             </div>
@@ -751,28 +773,28 @@ export const PreferencesForm = ({ profile, onSave, onFindJobs, setView }: {
                 value={formData.visaStatus} 
                 onChange={handleChange}
                 placeholder="e.g. EU Citizen, Red-White-Red Card"
-                className="w-full min-h-12 px-4 py-3 bg-white border border-gray-300 rounded-2xl outline-none focus:border-gray-900 focus:ring-2 focus:ring-gray-900/15 text-gray-900"
+                className="w-full min-h-12 px-4 py-3 bg-white border border-gray-300 rounded-2xl outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/30 text-gray-900"
               />
             </div>
 
             <div className="space-y-2">
-              <label htmlFor="preference-noticePeriod" className="text-sm font-semibold text-gray-700">Notice Period</label>
+              <label htmlFor="preference-noticePeriod" className="text-sm font-semibold text-gray-700">Notice period</label>
               <input 
                 id="preference-noticePeriod" name="noticePeriod" 
                 value={formData.noticePeriod} 
                 onChange={handleChange}
                 placeholder="e.g. 1 month, immediately"
-                className="w-full min-h-12 px-4 py-3 bg-white border border-gray-300 rounded-2xl outline-none focus:border-gray-900 focus:ring-2 focus:ring-gray-900/15 text-gray-900"
+                className="w-full min-h-12 px-4 py-3 bg-white border border-gray-300 rounded-2xl outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/30 text-gray-900"
               />
             </div>
 
             <div className="space-y-2">
-              <label htmlFor="preference-companiesToExclude" className="text-sm font-semibold text-gray-700">Companies to Exclude</label>
+              <label htmlFor="preference-companiesToExclude" className="text-sm font-semibold text-gray-700">Companies to leave out</label>
               <ListInput
                 id="preference-companiesToExclude" values={formData.companiesToExclude}
                 onText={(text) => handleArrayChange("companiesToExclude", text)}
-                placeholder="Current employer or competitors"
-                className="w-full min-h-12 px-4 py-3 bg-white border border-gray-300 rounded-2xl outline-none focus:border-gray-900 focus:ring-2 focus:ring-gray-900/15 text-gray-900"
+                placeholder="e.g. your current employer"
+                className="w-full min-h-12 px-4 py-3 bg-white border border-gray-300 rounded-2xl outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/30 text-gray-900"
               />
               <p className="text-sm text-gray-600">Separate several with commas.</p>
             </div>
@@ -799,20 +821,20 @@ export const PreferencesForm = ({ profile, onSave, onFindJobs, setView }: {
           <button
             type="submit"
             disabled={isSaving}
-            className={`w-full sm:w-auto min-h-14 px-8 rounded-2xl font-semibold transition disabled:opacity-50 ${saveSuccess ? 'bg-white border border-gray-300 text-gray-700 hover:bg-gray-50' : 'bg-gray-900 text-white  hover:bg-gray-700'}`}
+            className={`w-full sm:w-auto min-h-14 px-8 rounded-2xl font-semibold active:scale-[0.98] transition disabled:opacity-50 ${saveSuccess ? 'bg-white border border-gray-300 text-gray-700 hover:bg-gray-50' : 'bg-indigo-600 text-white shadow-lg shadow-indigo-200 hover:bg-indigo-700'}`}
           >
             {isSaving ? 'Saving...' : 'Save Preferences'}
           </button>
         </div>
 
         {saveSuccess && (
-          <div ref={showSearchStep} className="p-6 bg-sign rounded-3xl text-gray-900 scroll-mb-24">
+          <div ref={showSearchStep} className="p-6 bg-indigo-600 rounded-3xl text-center text-white scroll-mb-24">
             <p role="status" className="text-xl font-bold">Your preferences are saved</p>
-            <p className="mt-1 mb-5 text-gray-900">Next, search for jobs that match them. This can take a minute.</p>
+            <p className="mt-1 mb-5 text-indigo-100">Next, search for jobs that match them. This can take a minute.</p>
             <button
               type="button"
               onClick={onFindJobs}
-              className="w-full sm:w-auto min-h-14 px-8 bg-gray-900 text-white rounded-2xl font-bold text-lg hover:bg-gray-700 transition"
+              className="w-full min-h-14 bg-white text-indigo-700 rounded-2xl font-bold text-lg hover:bg-indigo-50 active:scale-[0.98] transition"
             >
               Find My Jobs
             </button>
@@ -824,12 +846,12 @@ export const PreferencesForm = ({ profile, onSave, onFindJobs, setView }: {
 };
 
 const STATUSES: { value: JobMatch['status']; label: string; color: string }[] = [
-  { value: 'new', label: 'New Match', color: 'text-gray-800 bg-gray-100' },
+  { value: 'new', label: 'New', color: 'text-blue-800 bg-blue-50' },
   { value: 'saved', label: 'Saved', color: 'text-amber-800 bg-amber-50' },
   { value: 'skipped', label: 'Skipped', color: 'text-gray-700 bg-gray-100' },
-  { value: 'applied', label: 'Applied', color: 'text-gray-900 bg-sign-soft' },
-  { value: 'follow_up_needed', label: 'Follow Up', color: 'text-gray-800 bg-gray-100' },
-  { value: 'interview_scheduled', label: 'Interview', color: 'text-gray-800 bg-gray-100' },
+  { value: 'applied', label: 'Applied', color: 'text-indigo-800 bg-indigo-50' },
+  { value: 'follow_up_needed', label: 'Follow up', color: 'text-purple-800 bg-purple-50' },
+  { value: 'interview_scheduled', label: 'Interview', color: 'text-pink-800 bg-pink-50' },
   { value: 'offer', label: 'Offer', color: 'text-emerald-800 bg-emerald-50' },
   { value: 'rejected', label: 'Rejected', color: 'text-red-800 bg-red-50' },
   { value: 'archived', label: 'Archived', color: 'text-gray-700 bg-gray-100' },
@@ -843,7 +865,7 @@ const StatusSelector = ({ status, onStatusChange }: { status: JobMatch['status']
         aria-label="Application status"
         value={current.value}
         onChange={event => onStatusChange(event.target.value as JobMatch['status'])}
-        className={`appearance-none min-h-11 pl-4 pr-9 rounded-xl text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-gray-900 ${current.color}`}
+        className={`appearance-none min-h-11 pl-4 pr-9 rounded-xl text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${current.color}`}
       >
         {STATUSES.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
       </select>
@@ -852,16 +874,6 @@ const StatusSelector = ({ status, onStatusChange }: { status: JobMatch['status']
   );
 };
 
-/** Shown while a draft is being written. */
-const DraftSkeleton = () => (
-  <div aria-hidden="true" className="w-full max-w-md px-6 mb-4 space-y-3 animate-pulse">
-    <div className="h-5 w-1/2 bg-gray-200" />
-    <div className="h-4 bg-gray-100" />
-    <div className="h-4 bg-gray-100" />
-    <div className="h-4 w-3/4 bg-gray-100" />
-  </div>
-);
-
 export const TailoringModal = ({ profile, job, onClose }: { profile: UserProfile, job: any, onClose: () => void }) => {
   const {data,loading,error,retry,cancel}=useArtifact("cv_tailored",profile,job,profileArtifactFetch);
   const [activeTab, setActiveTab] = useState<"highlights" | "ats">("highlights");
@@ -869,11 +881,11 @@ export const TailoringModal = ({ profile, job, onClose }: { profile: UserProfile
 
 
   return (
-    <div role="dialog" aria-modal="true" aria-label="CV Tailoring Guide" className="fixed inset-0 bg-black/40 z-[70] flex items-end sm:items-center justify-center sm:p-6">
+    <div role="dialog" aria-modal="true" aria-label="CV Tailoring Guide" className="fixed inset-0 bg-black/40 backdrop-blur-sm z-[70] flex items-end sm:items-center justify-center sm:p-6">
       <DialogFocus />
       <motion.div 
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
+        initial={{ opacity: 0, scale: 0.9 }}
+        animate={{ opacity: 1, scale: 1 }}
         className="bg-white rounded-t-3xl sm:rounded-3xl w-full max-w-4xl overflow-hidden shadow-2xl flex flex-col max-h-[92dvh]"
       >
         <div className="p-5 sm:p-8 border-b border-gray-100 flex items-center justify-between bg-white sticky top-0 z-10">
@@ -889,23 +901,23 @@ export const TailoringModal = ({ profile, job, onClose }: { profile: UserProfile
         <ArtifactRecovery loading={loading} error={error} retry={retry} cancel={cancel}/>
         {loading ? (
           <div className="flex-1 flex flex-col items-center justify-center py-20">
-            <DraftSkeleton />
-            <p className="text-gray-600 font-medium">Rewriting your highlights...</p>
+            <Loader2 className="animate-spin text-indigo-600 mb-4" size={40} />
+            <p className="text-gray-600 font-medium">Rewriting your CV for this job...</p>
           </div>
         ) : data ? (
           <div tabIndex={0} role="region" aria-label="Tailored CV" className="flex-1 overflow-y-auto">
             <div className="flex border-b border-gray-100 px-8">
               <button 
                 onClick={() => setActiveTab("highlights")}
-                className={`py-4 text-sm font-bold border-b-2 transition-all mr-6 ${activeTab === 'highlights' ? 'border-gray-900 text-gray-900' : 'border-transparent text-gray-600'}`}
+                className={`py-4 text-sm font-bold border-b-2 transition-all mr-6 ${activeTab === 'highlights' ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-gray-600'}`}
               >
-                Key Adjustments
+                Changes
               </button>
               <button 
                 onClick={() => setActiveTab("ats")}
-                className={`py-4 text-sm font-bold border-b-2 transition-all ${activeTab === 'ats' ? 'border-gray-900 text-gray-900' : 'border-transparent text-gray-600'}`}
+                className={`py-4 text-sm font-bold border-b-2 transition-all ${activeTab === 'ats' ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-gray-600'}`}
               >
-                ATS Export (Plain Text)
+                Plain text
               </button>
             </div>
 
@@ -913,18 +925,18 @@ export const TailoringModal = ({ profile, job, onClose }: { profile: UserProfile
               {activeTab === 'highlights' ? (
                 <>
                   <section className="space-y-4">
-                    <h4 className="text-base font-bold text-gray-900">Summary</h4>
-                    <div className="p-6 bg-gray-50 border border-gray-300 rounded-3xl text-sm text-gray-700 leading-relaxed">
+                    <h4 className="text-xs font-bold text-indigo-700">Summary</h4>
+                    <div className="p-6 bg-indigo-50/50 border border-indigo-100 rounded-3xl text-sm text-gray-700 leading-relaxed italic">
                       "{data.summary}"
                     </div>
                   </section>
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-10">
                     <section className="space-y-4">
-                      <h4 className="text-base font-bold text-gray-900">Rewritten bullet points</h4>
+                      <h4 className="text-xs font-bold text-emerald-700">Rewritten points</h4>
                       <div className="space-y-3">
                         {data.tailoredBullets?.map((b: string, i: number) => (
-                          <div key={i} className="flex items-start space-x-3 text-sm text-gray-600 bg-gray-50 p-3 rounded-xl border border-gray-200">
+                          <div key={i} className="flex items-start space-x-3 text-sm text-gray-600 bg-emerald-50/30 p-3 rounded-xl border border-emerald-50">
                             <CheckCircle size={14} className="mt-1 text-emerald-700 flex-shrink-0" />
                             <span>{b}</span>
                           </div>
@@ -934,10 +946,10 @@ export const TailoringModal = ({ profile, job, onClose }: { profile: UserProfile
 
                     <div className="space-y-10">
                       <section className="space-y-4">
-                        <h4 className="text-base font-bold text-gray-900">Skills, most relevant first</h4>
+                        <h4 className="text-xs font-bold text-blue-700">Skills, most relevant first</h4>
                         <div className="flex flex-wrap gap-2">
                           {data.reorderedSkills?.map((s: string, i: number) => (
-                            <span key={i} className="px-3 py-1 bg-gray-100 text-gray-800 text-xs font-bold rounded-lg border border-gray-200">
+                            <span key={i} className="px-3 py-1 bg-blue-50 text-blue-700 text-xs font-bold rounded-lg border border-blue-100">
                               {s}
                             </span>
                           ))}
@@ -945,10 +957,10 @@ export const TailoringModal = ({ profile, job, onClose }: { profile: UserProfile
                       </section>
 
                       <section className="space-y-4">
-                        <h4 className="text-base font-bold text-gray-900">Words from the job that your CV lacks</h4>
+                        <h4 className="text-xs font-bold text-amber-700">Words from the job that your CV lacks</h4>
                         <div className="flex flex-wrap gap-2">
                           {data.missingKeywords?.map((s: string, i: number) => (
-                            <span key={i} className="px-3 py-1 bg-amber-50 text-amber-700 text-xs font-bold rounded-lg border border-amber-100">
+                            <span key={i} className="px-3 py-1 bg-amber-50 text-amber-700 text-xs font-bold rounded-lg border border-amber-100 italic">
                               {s}
                             </span>
                           ))}
@@ -961,7 +973,7 @@ export const TailoringModal = ({ profile, job, onClose }: { profile: UserProfile
                     <section className="p-6 bg-red-50 border border-red-100 rounded-3xl space-y-3">
                       <h4 className="text-xs font-bold text-red-700 flex items-center space-x-2">
                         <XCircle size={14} />
-                        <span>Integrity Warnings</span>
+                        <span>Check that these are true</span>
                       </h4>
                       <ul className="space-y-1.5">
                         {data.exaggerationWarnings.map((w: string, i: number) => (
@@ -977,7 +989,7 @@ export const TailoringModal = ({ profile, job, onClose }: { profile: UserProfile
                     <h4 className="text-sm font-semibold text-gray-700">Plain CV text for online forms</h4>
                     <CopyTextButton text={data.atsExportText} label="Copy CV text" isCurrent={()=>auth.currentUser?.uid===profile.userId}/>
                   </div>
-                  <pre className="p-5 sm:p-8 bg-gray-900 text-gray-200 rounded-3xl text-sm font-mono whitespace-pre-wrap leading-relaxed border border-gray-800">
+                  <pre className="p-5 sm:p-8 bg-gray-900 text-gray-200 rounded-3xl text-xs font-mono whitespace-pre-wrap leading-relaxed border border-gray-800">
                     {data.atsExportText}
                   </pre>
                 </section>
@@ -985,18 +997,18 @@ export const TailoringModal = ({ profile, job, onClose }: { profile: UserProfile
             </div>
           </div>
         ) : (
-          <div className="p-20 text-center text-gray-600">Failed to generate tailoring. Please try again.</div>
+          <div className="p-20 text-center text-gray-600">We couldn't tailor your CV. Please try again.</div>
         )}
 
         <div className="p-5 sm:p-8 bg-gray-50 border-t border-gray-100 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3">
-          <p className="text-sm text-gray-600 max-w-sm">
-            Note: This content is generated based strictly on your uploaded CV. Do not use these bullet points if they misrepresent your actual experience.
+          <p className="text-xs text-gray-600 max-w-sm italic">
+            AI wrote this from your CV. Leave out anything that is not true.
           </p>
           <button disabled={!data||loading||!!error} 
             onClick={onClose}
-            className="px-8 py-4 bg-gray-900 text-white rounded-2xl font-bold hover:bg-gray-700 transition-all disabled:opacity-50"
+            className="px-8 py-4 bg-indigo-600 text-white rounded-2xl font-bold hover:bg-indigo-700 shadow-lg shadow-indigo-100 active:scale-95 transition-all disabled:opacity-50"
           >
-            Finished Review
+            Done
           </button>
         </div>
       </motion.div>
@@ -1025,18 +1037,19 @@ export const PrivacyModal = ({ profile, onUpdate, onClose, onDelete, isGuest = f
   const save=async()=>{if(pending.current||!profile||!baseline.current)return;pending.current=true;setBusy(true);setSaveError(null);try{await onUpdate(settings,baseline.current);if(mounted.current)onClose();}catch{if(mounted.current)setSaveError(PRIVACY_SAVE_ERROR);}finally{pending.current=false;if(mounted.current)setBusy(false);}};
 
   return (
-    <div className="fixed inset-0 bg-black/40 z-[80] flex items-end sm:items-center justify-center sm:p-6">
+    <div className="fixed inset-0 bg-black/40 backdrop-blur-sm z-[80] flex items-end sm:items-center justify-center sm:p-6">
       <motion.div role="dialog" aria-modal="true" aria-label="Privacy preferences"
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
+        initial={{ opacity: 0, scale: 0.9 }}
+        animate={{ opacity: 1, scale: 1 }}
         className="bg-white rounded-t-3xl sm:rounded-3xl w-full max-w-2xl overflow-hidden shadow-2xl flex flex-col max-h-[92dvh]"
       >
         <DialogFocus />
         <div className="p-5 sm:p-8 border-b border-gray-100 flex items-center justify-between bg-white sticky top-0 z-10">
           <div className="flex items-center space-x-3">
+            <div className="p-2 bg-indigo-50 rounded-xl text-indigo-600"><Shield size={24} /></div>
             <div>
-              <h2 className="text-xl font-bold text-gray-900">Privacy & Data Controls</h2>
-              <p className="text-sm text-gray-600">Manage how we handle your personal information</p>
+              <h2 className="text-xl font-bold text-gray-900">Privacy and your data</h2>
+              <p className="text-sm text-gray-600">What we keep and how we use it</p>
             </div>
           </div>
           <button type="button" aria-label="Close" data-dialog-close disabled={busy} onClick={onClose} className="shrink-0 min-w-11 min-h-11 flex items-center justify-center rounded-full text-gray-600 hover:text-gray-900 hover:bg-gray-100">
@@ -1046,16 +1059,16 @@ export const PrivacyModal = ({ profile, onUpdate, onClose, onDelete, isGuest = f
 
         <div className="flex-1 overflow-y-auto p-5 sm:p-8 space-y-8">
           <section className="space-y-4">
-            <h3 className="text-sm font-semibold text-gray-700">How we use your data</h3>
+            <h3 className="text-sm font-semibold text-gray-700">What we use from your CV</h3>
             <div className="p-6 bg-gray-50 rounded-3xl space-y-3 text-sm text-gray-600 leading-relaxed border border-gray-100">
-              <p>To provide high-quality matching, we process the following data from your CV:</p>
+              <p>We use these parts of your CV to find jobs for you:</p>
               <ul className="list-disc pl-5 space-y-1">
-                <li>Professional skills and seniority levels</li>
-                <li>Work history (roles, companies, dates)</li>
-                <li>Educational background</li>
-                <li>Contact information (email, phone)</li>
+                <li>Your skills and level</li>
+                <li>Your past jobs, companies and dates</li>
+                <li>Your education</li>
+                <li>Your email and phone number</li>
               </ul>
-              <p className="font-bold text-gray-900">When enabled and requested, optional AI tools send profile and job information to the configured AI provider. You can withdraw your consent below at any time.</p>
+              <p className="font-bold text-indigo-600">When you use the application help, your profile and the job go to Google's Gemini service. You can switch this off below at any time.</p>
             </div>
           </section>
 
@@ -1063,53 +1076,53 @@ export const PrivacyModal = ({ profile, onUpdate, onClose, onDelete, isGuest = f
             <>
               <fieldset disabled={busy} className="space-y-6">
                 <label className="flex items-center justify-between gap-4 font-bold text-gray-900">CV processing consent
-                  <input type="checkbox" className="w-6 h-6 shrink-0 accent-gray-900" aria-label="CV processing consent" checked={settings.cvProcessingConsent} onChange={e=>setSettings({...settings,cvProcessingConsent:e.target.checked})}/>
+                  <input type="checkbox" className="w-6 h-6 shrink-0 accent-indigo-600" aria-label="CV processing consent" checked={settings.cvProcessingConsent} onChange={e=>setSettings({...settings,cvProcessingConsent:e.target.checked})}/>
                 </label>
                 <div className="flex items-center justify-between gap-4">
                   <div>
-                    <p className="font-bold text-gray-900">Email Notifications</p>
-                    <p className="text-sm text-gray-600">We save your choice, but don't send any emails yet</p>
+                    <p className="font-bold text-gray-900">Emails about new jobs</p>
+                    <p className="text-xs text-gray-600">We save your choice, but don't send any emails yet</p>
                   </div>
                   <input 
                     type="checkbox"
                     aria-label="Email notifications" checked={settings?.emailAlertsConsent}
                     onChange={(e) => setSettings({...settings, emailAlertsConsent: e.target.checked})}
-                    className="w-6 h-6 shrink-0 accent-gray-900"
+                    className="w-6 h-6 shrink-0 accent-indigo-600"
                   />
                 </div>
 
                 <div className="flex items-center justify-between gap-4">
                   <div>
-                    <p className="font-bold text-gray-900">Support Access</p>
-                    <p className="text-sm text-gray-600">Let the operator of this app see your profile, for example when you ask for help</p>
+                    <p className="font-bold text-gray-900">Support access</p>
+                    <p className="text-xs text-gray-600">Let the operator of this app see your profile, for example when you ask for help</p>
                   </div>
                   <input 
                     type="checkbox"
                     aria-label="Support access preference" checked={settings?.supportAccessGranted}
                     onChange={(e) => setSettings({...settings, supportAccessGranted: e.target.checked})}
-                    className="w-6 h-6 shrink-0 accent-gray-900"
+                    className="w-6 h-6 shrink-0 accent-indigo-600"
                   />
                 </div>
 
                 <div className="space-y-2">
-                  <p className="font-bold text-gray-900">Data Retention</p>
-                  <p className="text-sm text-gray-600 mb-3">Your account and data are deleted when you haven't used the app for this long</p>
+                  <p className="font-bold text-gray-900">How long we keep your data</p>
+                  <p className="text-xs text-gray-600 mb-3">Your account and data are deleted when you haven't used the app for this long</p>
                   <select 
                     aria-label="Data retention preference" value={settings?.dataRetentionDays}
                     onChange={(e) => setSettings({...settings, dataRetentionDays: Number(e.target.value)})}
-                    className="w-full p-4 border border-gray-200 rounded-2xl outline-none focus:ring-2 focus:ring-gray-900 font-bold text-gray-700"
+                    className="w-full p-4 border border-gray-200 rounded-2xl outline-none focus:ring-2 focus:ring-indigo-500 font-bold text-gray-700"
                   >
-                    <option value={30}>30 Days</option>
-                    <option value={90}>90 Days</option>
-                    <option value={365}>1 Year</option>
+                    <option value={30}>30 days</option>
+                    <option value={90}>90 days</option>
+                    <option value={365}>1 year</option>
                     <option value={-1}>Forever</option>
                   </select>
                 </div>
               </fieldset>
             </>
           ) : (
-            <div className="p-6 bg-sign-soft rounded-3xl text-sm text-gray-900 text-center">
-              {onDelete ? 'Add your CV to see your privacy settings.' : 'Please sign in and upload your CV as a first step to see personal privacy controls.'}
+            <div className="p-6 bg-indigo-50 rounded-3xl text-sm text-indigo-700 text-center">
+              {onDelete ? 'Add your CV to see your privacy settings.' : 'Sign in and add your CV to see your privacy settings.'}
             </div>
           )}
           {onDelete && <DeleteAccount isGuest={isGuest} onDelete={onDelete} />}
@@ -1128,7 +1141,7 @@ export const PrivacyModal = ({ profile, onUpdate, onClose, onDelete, isGuest = f
             <button 
               type="button"
               disabled={busy} onClick={()=>void save()}
-              className="flex-1 py-4 px-3 bg-gray-900 text-white rounded-2xl font-bold hover:bg-gray-700 transition-all"
+              className="flex-1 py-4 px-3 bg-indigo-600 text-white rounded-2xl font-bold hover:bg-indigo-700 shadow-lg shadow-indigo-100 active:scale-95 transition-all"
             >
               {busy?'Saving preferences…':'Save Preferences'}
             </button>
@@ -1145,17 +1158,17 @@ export const InterviewPrepModal = ({ profile, job, onClose }: { profile: UserPro
 
 
   return (
-    <div role="dialog" aria-modal="true" aria-label="Interview Prep Pack" className="fixed inset-0 bg-black/40 z-[70] flex items-end sm:items-center justify-center sm:p-6">
+    <div role="dialog" aria-modal="true" aria-label="Interview prep" className="fixed inset-0 bg-black/40 backdrop-blur-sm z-[70] flex items-end sm:items-center justify-center sm:p-6">
       <DialogFocus />
       <motion.div 
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
+        initial={{ opacity: 0, scale: 0.9 }}
+        animate={{ opacity: 1, scale: 1 }}
         className="bg-white rounded-t-3xl sm:rounded-3xl w-full max-w-5xl overflow-hidden shadow-2xl flex flex-col max-h-[92dvh]"
       >
         <div className="p-5 sm:p-8 border-b border-gray-100 flex items-center justify-between bg-white sticky top-0 z-10">
           <div>
             <h3 className="text-xl font-bold text-gray-900">Interview prep</h3>
-            <p className="text-sm text-gray-600">Likely questions from {job.company}</p>
+            <p className="text-sm text-gray-600">For your interview at {job.company}</p>
           </div>
           <button type="button" aria-label="Close tool" data-dialog-close onClick={onClose} className="shrink-0 min-w-11 min-h-11 flex items-center justify-center rounded-full text-gray-600 hover:text-gray-900 hover:bg-gray-100">
             <XCircle size={24} />
@@ -1165,7 +1178,7 @@ export const InterviewPrepModal = ({ profile, job, onClose }: { profile: UserPro
         <ArtifactRecovery loading={loading} error={error} retry={retry} cancel={cancel}/>
         {loading ? (
           <div className="flex-1 flex flex-col items-center justify-center py-20">
-            <DraftSkeleton />
+            <Loader2 className="animate-spin text-indigo-600 mb-4" size={40} />
             <p className="text-gray-600 font-medium">Writing your questions...</p>
           </div>
         ) : data ? (
@@ -1175,41 +1188,42 @@ export const InterviewPrepModal = ({ profile, job, onClose }: { profile: UserPro
               <div className="md:col-span-2 space-y-10">
                 <section className="space-y-6">
                   <div className="flex items-center space-x-3">
+                    <div className="p-2 bg-indigo-50 rounded-xl text-indigo-600"><MessageSquare size={18} /></div>
                     <h4 className="text-lg font-bold text-gray-900">Questions they may ask</h4>
                   </div>
                   
                   <div className="space-y-6">
                     <div>
-                      <h5 className="text-base font-bold text-gray-900 mb-3">About you</h5>
+                      <h5 className="text-xs font-bold text-gray-600 mb-3">About you</h5>
                       <div className="space-y-3">
                         {data.hrQuestions?.map((q: any, i: number) => (
                           <div key={i} className="p-4 bg-gray-50 rounded-2xl border border-gray-100">
                             <p className="text-sm font-bold text-gray-800 mb-1">Q: {q.q}</p>
-                            <p className="text-sm text-gray-600 leading-relaxed">{q.advice}</p>
+                            <p className="text-xs text-gray-600 leading-relaxed">{q.advice}</p>
                           </div>
                         ))}
                       </div>
                     </div>
 
                     <div>
-                      <h5 className="text-base font-bold text-gray-900 mb-3">About your skills</h5>
+                      <h5 className="text-xs font-bold text-emerald-700 mb-3">About your skills</h5>
                       <div className="grid grid-cols-1 gap-3">
                         {data.technicalQuestions?.map((q: any, i: number) => (
-                          <div key={i} className="p-4 bg-gray-50 rounded-2xl border border-gray-200">
-                            <p className="text-sm font-bold text-gray-900 mb-1">Q: {q.q}</p>
-                            <span className="text-xs px-2 py-0.5 bg-gray-50 text-gray-900 rounded-md font-bold">{q.topic}</span>
+                          <div key={i} className="p-4 bg-emerald-50/30 rounded-2xl border border-emerald-50">
+                            <p className="text-sm font-bold text-emerald-900 mb-1">Q: {q.q}</p>
+                            <span className="text-xs px-2 py-0.5 bg-emerald-100 text-emerald-700 rounded-md font-bold">{q.topic}</span>
                           </div>
                         ))}
                       </div>
                     </div>
 
                     <div>
-                      <h5 className="text-base font-bold text-gray-900 mb-3">About this role</h5>
+                      <h5 className="text-xs font-bold text-purple-700 mb-3">About this job</h5>
                       <div className="space-y-3">
                         {data.roleSpecificQuestions?.map((q: any, i: number) => (
-                          <div key={i} className="p-4 bg-gray-100 rounded-2xl border border-gray-200">
-                            <p className="text-sm font-bold text-gray-800 mb-1">Q: {q.q}</p>
-                            <p className="text-sm text-gray-800">{q.context}</p>
+                          <div key={i} className="p-4 bg-purple-50/30 rounded-2xl border border-purple-50">
+                            <p className="text-sm font-bold text-purple-900 mb-1">Q: {q.q}</p>
+                            <p className="text-xs text-purple-700">{q.context}</p>
                           </div>
                         ))}
                       </div>
@@ -1219,28 +1233,29 @@ export const InterviewPrepModal = ({ profile, job, onClose }: { profile: UserPro
 
                 <section className="space-y-4">
                   <div className="flex items-center space-x-3">
-                    <h4 className="text-lg font-bold text-gray-900">Stories you can tell</h4>
+                    <div className="p-2 bg-pink-50 rounded-xl text-pink-700"><Star size={18} /></div>
+                    <h4 className="text-lg font-bold text-gray-900">Examples from your work</h4>
                   </div>
                   <div className="space-y-4">
                     {data.starExamples?.map((s: any, i: number) => (
-                      <div key={i} className="p-6 bg-white border border-gray-100 rounded-3xl space-y-4">
+                      <div key={i} className="p-6 bg-white border border-gray-100 rounded-3xl shadow-sm space-y-4">
                         <div className="grid grid-cols-2 gap-4">
                           <div className="space-y-1">
                             <span className="text-sm font-semibold text-gray-700">Situation</span>
-                            <p className="text-sm text-gray-600 leading-relaxed">{s.situation}</p>
+                            <p className="text-xs text-gray-600 leading-relaxed">{s.situation}</p>
                           </div>
                           <div className="space-y-1">
                             <span className="text-sm font-semibold text-gray-700">Task</span>
-                            <p className="text-sm text-gray-600 leading-relaxed">{s.task}</p>
+                            <p className="text-xs text-gray-600 leading-relaxed">{s.task}</p>
                           </div>
                         </div>
                         <div className="space-y-1">
-                          <span className="text-xs font-bold text-gray-900">Action Taken</span>
-                          <p className="text-sm text-gray-700 leading-relaxed font-medium">{s.action}</p>
+                          <span className="text-xs font-bold text-indigo-700">What you did</span>
+                          <p className="text-xs text-gray-700 leading-relaxed font-medium">{s.action}</p>
                         </div>
-                        <div className="p-3 bg-gray-50 rounded-xl">
-                          <span className="text-xs font-bold text-gray-900">Quantified Result</span>
-                          <p className="text-sm text-gray-900 font-bold">{s.result}</p>
+                        <div className="p-3 bg-emerald-50 rounded-xl">
+                          <span className="text-xs font-bold text-emerald-700">Result</span>
+                          <p className="text-xs text-emerald-700 font-bold">{s.result}</p>
                         </div>
                       </div>
                     ))}
@@ -1255,12 +1270,12 @@ export const InterviewPrepModal = ({ profile, job, onClose }: { profile: UserPro
                   <div className="space-y-4">
                     {data.gapsAndChallenges?.map((g: any, i: number) => (
                       <div key={i} className="space-y-2">
-                        <p className="text-xs font-bold text-red-900">Gap: {g.gap}</p>
+                        <p className="text-xs font-bold text-red-900">{g.gap}</p>
                         <div className="p-3 bg-white/50 rounded-xl border border-red-50">
-                          <p className="text-sm text-red-700 font-medium underline mb-1">Likely Challenge:</p>
-                          <p className="text-sm text-gray-700">"{g.challenge}"</p>
-                          <p className="text-sm text-gray-900 font-bold mt-2">Best Defense:</p>
-                          <p className="text-sm text-gray-900">{g.suggestedDefense}</p>
+                          <p className="text-xs text-red-700 font-medium italic underline mb-1">They may ask:</p>
+                          <p className="text-xs text-gray-700">"{g.challenge}"</p>
+                          <p className="text-xs text-emerald-700 font-bold mt-2">You could say:</p>
+                          <p className="text-xs text-emerald-700">{g.suggestedDefense}</p>
                         </div>
                       </div>
                     ))}
@@ -1268,15 +1283,15 @@ export const InterviewPrepModal = ({ profile, job, onClose }: { profile: UserPro
                 </section>
 
                 <section className="space-y-3">
-                  <h4 className="text-base font-bold text-gray-900">Talking about salary</h4>
-                  <div className="p-5 bg-amber-50/50 border border-amber-100 rounded-3xl text-sm text-amber-900 leading-relaxed">
+                  <h4 className="text-xs font-bold text-amber-700">Talking about salary</h4>
+                  <div className="p-5 bg-amber-50/50 border border-amber-100 rounded-3xl text-xs text-amber-900 leading-relaxed">
                     {data.salaryAdvice}
                   </div>
                 </section>
 
                 <section className="space-y-3">
                   <h4 className="text-sm font-semibold text-gray-700">Email for after the interview</h4>
-                  <div className="p-5 bg-gray-900 text-gray-200 rounded-3xl text-sm font-mono whitespace-pre-wrap leading-relaxed">
+                  <div className="p-5 bg-gray-900 text-gray-200 rounded-3xl text-xs font-mono whitespace-pre-wrap leading-relaxed">
                     {data.followUpEmail}
                   </div>
                   <CopyTextButton text={data.followUpEmail} label="Copy email template" isCurrent={()=>auth.currentUser?.uid===profile.userId}/>
@@ -1285,18 +1300,18 @@ export const InterviewPrepModal = ({ profile, job, onClose }: { profile: UserPro
             </div>
           </div>
         ) : (
-          <div className="p-20 text-center text-gray-600">Preparation pack could not be generated.</div>
+          <div className="p-20 text-center text-gray-600">We couldn't write your questions. Please try again.</div>
         )}
 
         <div className="p-5 sm:p-8 bg-gray-50 border-t border-gray-100 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3">
-          <div className="text-xs text-gray-600">
-            Focus Concept: <span className="font-bold text-gray-600">{data?.answerStructure || "STAR Method"}</span>
+          <div className="text-xs text-gray-600 italic">
+            Suggested way to answer: <span className="font-bold text-gray-600">{data?.answerStructure || "situation, task, action, result"}</span>
           </div>
           <button disabled={!data||loading||!!error} 
             onClick={onClose}
-            className="px-8 py-4 bg-gray-900 text-white rounded-2xl font-bold hover:bg-gray-700 transition-all disabled:opacity-50"
+            className="px-8 py-4 bg-indigo-600 text-white rounded-2xl font-bold hover:bg-indigo-700 shadow-lg shadow-indigo-100 active:scale-95 transition-all disabled:opacity-50"
           >
-            Ready for Interview
+            Done
           </button>
         </div>
       </motion.div>
@@ -1314,14 +1329,15 @@ const CoverLetterModal = ({ profile, job, onClose }: { profile: UserProfile, job
 
 
   return (
-    <div role="dialog" aria-modal="true" aria-label="Cover letter" className="fixed inset-0 bg-black/40 z-[70] flex items-end sm:items-center justify-center sm:p-6">
+    <div role="dialog" aria-modal="true" aria-label="Cover letter" className="fixed inset-0 bg-black/40 backdrop-blur-sm z-[70] flex items-end sm:items-center justify-center sm:p-6">
       <DialogFocus />
-      <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="bg-white rounded-t-3xl sm:rounded-3xl w-full max-w-3xl overflow-hidden shadow-2xl flex flex-col max-h-[92dvh]">
+      <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="bg-white rounded-t-3xl sm:rounded-3xl w-full max-w-3xl overflow-hidden shadow-2xl flex flex-col max-h-[92dvh]">
         <div className="p-6 border-b border-gray-100 flex items-center justify-between bg-white sticky top-0 z-10">
           <div className="flex items-center space-x-3">
+            <div className="p-2.5 bg-indigo-50 text-indigo-600 rounded-2xl"><FileText size={22} /></div>
             <div>
               <h3 className="text-lg font-bold text-gray-900">Cover letter</h3>
-              <p className="text-sm text-gray-600">A draft for {job.company}. Read it before you send it.</p>
+              <p className="text-xs text-gray-600">For {job.company}</p>
             </div>
           </div>
           <button type="button" aria-label="Close tool" data-dialog-close onClick={onClose} className="shrink-0 min-w-11 min-h-11 flex items-center justify-center rounded-full text-gray-600 hover:text-gray-900 hover:bg-gray-100"><X size={20} /></button>
@@ -1330,14 +1346,14 @@ const CoverLetterModal = ({ profile, job, onClose }: { profile: UserProfile, job
         <ArtifactRecovery loading={loading} error={error} retry={retry} cancel={cancel}/>
         {loading ? (
           <div className="flex-1 flex flex-col items-center justify-center py-20 space-y-4">
-            <DraftSkeleton />
+            <Loader2 size={36} className="animate-spin text-indigo-600" />
             <p className="text-sm font-bold text-gray-700">Writing your cover letter...</p>
           </div>
         ) : data ? (
           <div tabIndex={0} role="region" aria-label="Results" className="p-6 overflow-y-auto space-y-6">
-            <div className="bg-gray-50 border border-gray-300 rounded-2xl p-4 flex items-center justify-between">
+            <div className="bg-indigo-50/60 border border-indigo-100 rounded-2xl p-4 flex items-center justify-between">
               <div>
-                <p className="text-xs font-bold text-gray-900">Subject Line</p>
+                <p className="text-xs font-bold text-indigo-600">Subject</p>
                 <p className="text-sm font-bold text-gray-900 mt-0.5">{data.subjectLine}</p>
               </div>
               <CopyTextButton text={data.subjectLine} label="Copy subject" isCurrent={()=>auth.currentUser?.uid===profile.userId}/>
@@ -1345,10 +1361,10 @@ const CoverLetterModal = ({ profile, job, onClose }: { profile: UserProfile, job
 
             <div className="space-y-2">
               <div className="flex items-center justify-between">
-                <span className="text-sm font-semibold text-gray-700">Formatted Cover Letter</span>
+                <span className="text-sm font-semibold text-gray-700">Letter</span>
                 <CopyTextButton text={data.fullLetterFormatted} label="Copy full letter" isCurrent={()=>auth.currentUser?.uid===profile.userId}/>
               </div>
-              <div className="p-5 bg-gray-50 border border-gray-200 rounded-2xl text-sm text-gray-800 space-y-3 font-sans leading-relaxed whitespace-pre-wrap">
+              <div className="p-5 bg-gray-50 border border-gray-200 rounded-2xl text-xs text-gray-800 space-y-3 font-sans leading-relaxed whitespace-pre-wrap">
                 <p className="font-bold text-gray-900">{data.salutation}</p>
                 <p>{data.openingHook}</p>
                 <p>{data.coreValueParagraph}</p>
@@ -1358,16 +1374,16 @@ const CoverLetterModal = ({ profile, job, onClose }: { profile: UserProfile, job
             </div>
 
             {data.pitch60s && (
-              <div className="p-5 bg-gray-50 border border-gray-200 rounded-2xl space-y-2">
-                <div className="flex items-center space-x-2 text-gray-900 font-bold text-xs">
-                  <span>One minute about you, for a phone call</span>
+              <div className="p-5 bg-emerald-50/70 border border-emerald-100 rounded-2xl space-y-2">
+                <div className="flex items-center space-x-2 text-emerald-800 font-bold text-xs">
+                  <span>About you in one minute, for a phone call</span>
                 </div>
-                <p className="text-sm text-gray-900 leading-relaxed">"{data.pitch60s}"</p>
+                <p className="text-xs text-emerald-950 leading-relaxed italic">"{data.pitch60s}"</p>
               </div>
             )}
           </div>
         ) : (
-          <div className="p-12 text-center text-gray-600">Failed to generate cover letter.</div>
+          <div className="p-12 text-center text-gray-600">We couldn't write your cover letter. Please try again.</div>
         )}
       </motion.div>
     </div>
@@ -1381,14 +1397,15 @@ const SalaryBenchmarkModal = ({ profile, job, onClose }: { profile: UserProfile,
 
 
   return (
-    <div role="dialog" aria-modal="true" aria-label="Salary and tax" className="fixed inset-0 bg-black/40 z-[70] flex items-end sm:items-center justify-center sm:p-6">
+    <div role="dialog" aria-modal="true" aria-label="Salary and tax" className="fixed inset-0 bg-black/40 backdrop-blur-sm z-[70] flex items-end sm:items-center justify-center sm:p-6">
       <DialogFocus />
-      <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="bg-white rounded-t-3xl sm:rounded-3xl w-full max-w-3xl overflow-hidden shadow-2xl flex flex-col max-h-[92dvh]">
+      <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="bg-white rounded-t-3xl sm:rounded-3xl w-full max-w-3xl overflow-hidden shadow-2xl flex flex-col max-h-[92dvh]">
         <div className="p-6 border-b border-gray-100 flex items-center justify-between bg-white sticky top-0 z-10">
           <div className="flex items-center space-x-3">
+            <div className="p-2.5 bg-emerald-50 text-emerald-700 rounded-2xl"><DollarSign size={22} /></div>
             <div>
               <h3 className="text-lg font-bold text-gray-900">Salary and tax</h3>
-              <p className="text-sm text-gray-600">An estimate for this job at {job.company}</p>
+              <p className="text-xs text-gray-600">An estimate for this job at {job.company}</p>
             </div>
           </div>
           <button type="button" aria-label="Close tool" data-dialog-close onClick={onClose} className="shrink-0 min-w-11 min-h-11 flex items-center justify-center rounded-full text-gray-600 hover:text-gray-900 hover:bg-gray-100"><X size={20} /></button>
@@ -1397,34 +1414,34 @@ const SalaryBenchmarkModal = ({ profile, job, onClose }: { profile: UserProfile,
         <ArtifactRecovery loading={loading} error={error} retry={retry} cancel={cancel}/>
         {loading ? (
           <div className="flex-1 flex flex-col items-center justify-center py-20 space-y-4">
-            <DraftSkeleton />
+            <Loader2 size={36} className="animate-spin text-emerald-700" />
             <p className="text-sm font-bold text-gray-700">Estimating salary and tax...</p>
           </div>
         ) : data ? (
           <div tabIndex={0} role="region" aria-label="Results" className="p-6 overflow-y-auto space-y-6">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div className="p-4 bg-gray-50 border border-gray-200 rounded-2xl">
-                <span className="text-xs font-bold text-gray-900">Gross Range (Yearly)</span>
-                <p className="text-xl font-bold text-gray-900 mt-1">{data.estimatedGrossRangeYearly}</p>
-                <p className="text-sm text-gray-900 font-bold mt-1">{data.country}</p>
+              <div className="p-4 bg-emerald-50 border border-emerald-100 rounded-2xl">
+                <span className="text-xs font-bold text-emerald-700">Per year, before tax</span>
+                <p className="text-xl font-bold text-emerald-900 mt-1">{data.estimatedGrossRangeYearly}</p>
+                <p className="text-xs text-emerald-700 font-bold mt-1">{data.country}</p>
               </div>
-              <div className="p-4 bg-gray-50 border border-gray-300 rounded-2xl">
-                <span className="text-xs font-bold text-gray-900">Salary Structure</span>
-                <p className="text-sm font-bold text-gray-900 mt-1">{data.monthlyStructure}</p>
+              <div className="p-4 bg-indigo-50 border border-indigo-100 rounded-2xl">
+                <span className="text-xs font-bold text-indigo-700">How it is paid</span>
+                <p className="text-sm font-bold text-indigo-900 mt-1">{data.monthlyStructure}</p>
               </div>
               <div className="p-4 bg-amber-50 border border-amber-100 rounded-2xl">
-                <span className="text-xs font-bold text-amber-700">Est. Net Monthly</span>
+                <span className="text-xs font-bold text-amber-700">Per month, after tax</span>
                 <p className="text-xl font-bold text-amber-900 mt-1">{data.estimatedNetMonthly}</p>
-                <p className="text-sm text-amber-700 mt-1">After AT/DE/CH taxes</p>
+                <p className="text-xs text-amber-700 mt-1">Estimate</p>
               </div>
             </div>
 
             <div className="space-y-3">
-              <h4 className="text-sm font-semibold text-gray-700">What helps you ask for more</h4>
+              <h4 className="text-sm font-semibold text-gray-700">Reasons to ask for more</h4>
               <div className="space-y-2">
                 {data.keyNegotiationPoints?.map((p: string, i: number) => (
                   <div key={i} className="flex items-start space-x-2 p-3 bg-gray-50 rounded-xl border border-gray-100">
-                    <CheckCircle size={16} className="text-gray-900 shrink-0 mt-0.5" />
+                    <CheckCircle size={16} className="text-emerald-700 shrink-0 mt-0.5" />
                     <span className="text-xs font-medium text-gray-800">{p}</span>
                   </div>
                 ))}
@@ -1432,14 +1449,14 @@ const SalaryBenchmarkModal = ({ profile, job, onClose }: { profile: UserProfile,
             </div>
 
             <div className="space-y-3">
-              <h4 className="text-sm font-semibold text-gray-700">What to say about salary, in German</h4>
-              <div className="p-4 bg-gray-900 text-gray-100 rounded-2xl text-sm font-mono leading-relaxed">
+              <h4 className="text-sm font-semibold text-gray-700">What you could say, in German</h4>
+              <div className="p-4 bg-gray-900 text-gray-100 rounded-2xl text-xs font-mono leading-relaxed">
                 {data.negotiationScriptGerman}
               </div>
             </div>
           </div>
         ) : (
-          <div className="p-12 text-center text-gray-600">Failed to calculate salary benchmark.</div>
+          <div className="p-12 text-center text-gray-600">We couldn't estimate the salary. Please try again.</div>
         )}
       </motion.div>
     </div>
@@ -1453,14 +1470,15 @@ const SkillGapRoadmapModal = ({ profile, job, onClose }: { profile: UserProfile,
 
 
   return (
-    <div role="dialog" aria-modal="true" aria-label="Skill roadmap" className="fixed inset-0 bg-black/40 z-[70] flex items-end sm:items-center justify-center sm:p-6">
+    <div role="dialog" aria-modal="true" aria-label="Skill roadmap" className="fixed inset-0 bg-black/40 backdrop-blur-sm z-[70] flex items-end sm:items-center justify-center sm:p-6">
       <DialogFocus />
-      <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="bg-white rounded-t-3xl sm:rounded-3xl w-full max-w-3xl overflow-hidden shadow-2xl flex flex-col max-h-[92dvh]">
+      <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="bg-white rounded-t-3xl sm:rounded-3xl w-full max-w-3xl overflow-hidden shadow-2xl flex flex-col max-h-[92dvh]">
         <div className="p-6 border-b border-gray-100 flex items-center justify-between bg-white sticky top-0 z-10">
           <div className="flex items-center space-x-3">
+            <div className="p-2.5 bg-amber-50 text-amber-700 rounded-2xl"><BookOpen size={22} /></div>
             <div>
               <h3 className="text-lg font-bold text-gray-900">Skill roadmap</h3>
-              <p className="text-sm text-gray-600">What to learn for {job.title}</p>
+              <p className="text-xs text-gray-600">What to learn for {job.title}</p>
             </div>
           </div>
           <button type="button" aria-label="Close tool" data-dialog-close onClick={onClose} className="shrink-0 min-w-11 min-h-11 flex items-center justify-center rounded-full text-gray-600 hover:text-gray-900 hover:bg-gray-100"><X size={20} /></button>
@@ -1469,14 +1487,14 @@ const SkillGapRoadmapModal = ({ profile, job, onClose }: { profile: UserProfile,
         <ArtifactRecovery loading={loading} error={error} retry={retry} cancel={cancel}/>
         {loading ? (
           <div className="flex-1 flex flex-col items-center justify-center py-20 space-y-4">
-            <DraftSkeleton />
+            <Loader2 size={36} className="animate-spin text-amber-700" />
             <p className="text-sm font-bold text-gray-700">Writing your 14-day plan...</p>
           </div>
         ) : data ? (
           <div tabIndex={0} role="region" aria-label="Results" className="p-6 overflow-y-auto space-y-6">
             <div className="p-4 bg-amber-50/80 border border-amber-200/80 rounded-2xl flex items-center justify-between">
               <div>
-                <span className="text-xs font-bold text-amber-700">Missing Mandatory Skills</span>
+                <span className="text-xs font-bold text-amber-700">Skills you still need</span>
                 <div className="flex flex-wrap gap-1.5 mt-2">
                   {data.missingRequiredSkills?.map((s: string, i: number) => (
                     <span key={i} className="px-2.5 py-1 bg-white text-amber-900 border border-amber-300 rounded-lg text-xs font-bold">
@@ -1487,7 +1505,7 @@ const SkillGapRoadmapModal = ({ profile, job, onClose }: { profile: UserProfile,
               </div>
               <div className="text-right">
                 <span className="text-2xl font-bold text-amber-800">{data.overallMatchScore}%</span>
-                <span className="block text-xs text-amber-700 font-bold">Current Match</span>
+                <span className="block text-xs text-amber-700 font-bold">Your match now</span>
               </div>
             </div>
 
@@ -1497,12 +1515,12 @@ const SkillGapRoadmapModal = ({ profile, job, onClose }: { profile: UserProfile,
                 {data.roadmapDays?.map((item: any, idx: number) => (
                   <div key={idx} className="p-4 bg-gray-50 border border-gray-100 rounded-2xl space-y-1">
                     <div className="flex items-center justify-between">
-                      <span className="px-2.5 py-0.5 bg-gray-900 text-white rounded-md text-xs font-bold">{item.day}</span>
+                      <span className="px-2.5 py-0.5 bg-indigo-600 text-white rounded-md text-xs font-bold">{item.day}</span>
                       <span className="text-xs font-bold text-gray-700">{item.focus}</span>
                     </div>
-                    <p className="text-sm text-gray-800 mt-2">{item.action}</p>
+                    <p className="text-xs text-gray-800 mt-2">{item.action}</p>
                     {item.freeResource && (
-                      <p className="text-sm text-gray-900 font-bold mt-1">Resource: {item.freeResource}</p>
+                      <p className="text-xs text-indigo-600 font-bold mt-1">Learn it here: {item.freeResource}</p>
                     )}
                   </div>
                 ))}
@@ -1510,7 +1528,7 @@ const SkillGapRoadmapModal = ({ profile, job, onClose }: { profile: UserProfile,
             </div>
           </div>
         ) : (
-          <div className="p-12 text-center text-gray-600">Failed to analyze skill gaps.</div>
+          <div className="p-12 text-center text-gray-600">We couldn't write your plan. Please try again.</div>
         )}
       </motion.div>
     </div>
@@ -1527,14 +1545,15 @@ const ColdOutreachModal = ({ profile, job, onClose }: { profile: UserProfile, jo
 
 
   return (
-    <div role="dialog" aria-modal="true" aria-label="Recruiter messages" className="fixed inset-0 bg-black/40 z-[70] flex items-end sm:items-center justify-center sm:p-6">
+    <div role="dialog" aria-modal="true" aria-label="Recruiter messages" className="fixed inset-0 bg-black/40 backdrop-blur-sm z-[70] flex items-end sm:items-center justify-center sm:p-6">
       <DialogFocus />
-      <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="bg-white rounded-t-3xl sm:rounded-3xl w-full max-w-3xl overflow-hidden shadow-2xl flex flex-col max-h-[92dvh]">
+      <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="bg-white rounded-t-3xl sm:rounded-3xl w-full max-w-3xl overflow-hidden shadow-2xl flex flex-col max-h-[92dvh]">
         <div className="p-6 border-b border-gray-100 flex items-center justify-between bg-white sticky top-0 z-10">
           <div className="flex items-center space-x-3">
+            <div className="p-2.5 bg-blue-50 text-blue-600 rounded-2xl"><Send size={22} /></div>
             <div>
               <h3 className="text-lg font-bold text-gray-900">Recruiter message</h3>
-              <p className="text-sm text-gray-600">Drafts for recruiters at {job.company}</p>
+              <p className="text-xs text-gray-600">For recruiters at {job.company}</p>
             </div>
           </div>
           <button type="button" aria-label="Close tool" data-dialog-close onClick={onClose} className="shrink-0 min-w-11 min-h-11 flex items-center justify-center rounded-full text-gray-600 hover:text-gray-900 hover:bg-gray-100"><X size={20} /></button>
@@ -1543,40 +1562,40 @@ const ColdOutreachModal = ({ profile, job, onClose }: { profile: UserProfile, jo
         <ArtifactRecovery loading={loading} error={error} retry={retry} cancel={cancel}/>
         {loading ? (
           <div className="flex-1 flex flex-col items-center justify-center py-20 space-y-4">
-            <DraftSkeleton />
+            <Loader2 size={36} className="animate-spin text-blue-600" />
             <p className="text-sm font-bold text-gray-700">Writing your messages...</p>
           </div>
         ) : data ? (
           <div tabIndex={0} role="region" aria-label="Results" className="p-6 overflow-y-auto space-y-6">
             <div className="space-y-3">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-gray-800">XING Message (German - Formal "Sie")</span>
+                <span className="text-xs font-bold text-blue-700">For XING, in formal German</span>
                 <CopyTextButton text={data.xingMessageGerman} label="Copy XING message" isCurrent={()=>auth.currentUser?.uid===profile.userId}/>
               </div>
-              <div className="p-4 bg-gray-50 border border-gray-200 rounded-2xl text-sm text-gray-800 leading-relaxed font-sans whitespace-pre-wrap">
+              <div className="p-4 bg-gray-50 border border-gray-200 rounded-2xl text-xs text-gray-800 leading-relaxed font-sans whitespace-pre-wrap">
                 {data.xingMessageGerman}
               </div>
             </div>
 
             <div className="space-y-3">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-gray-900">LinkedIn InMail (English/German)</span>
+                <span className="text-xs font-bold text-indigo-700">For LinkedIn, in English</span>
                 <CopyTextButton text={data.linkedInMessageEnglish} label="Copy LinkedIn message" isCurrent={()=>auth.currentUser?.uid===profile.userId}/>
               </div>
-              <div className="p-4 bg-gray-50 border border-gray-200 rounded-2xl text-sm text-gray-800 leading-relaxed font-sans whitespace-pre-wrap">
+              <div className="p-4 bg-gray-50 border border-gray-200 rounded-2xl text-xs text-gray-800 leading-relaxed font-sans whitespace-pre-wrap">
                 {data.linkedInMessageEnglish}
               </div>
             </div>
 
             {data.followUpMessage && (
               <div className="p-4 bg-amber-50 border border-amber-100 rounded-2xl space-y-1">
-                <span className="text-xs font-bold text-amber-700">5-Day Follow Up Message</span>
-                <p className="text-sm text-amber-900">{data.followUpMessage}</p>
+                <span className="text-xs font-bold text-amber-700">If nobody answers after 5 days</span>
+                <p className="text-xs text-amber-900">{data.followUpMessage}</p>
               </div>
             )}
           </div>
         ) : (
-          <div className="p-12 text-center text-gray-600">Failed to generate outreach messages.</div>
+          <div className="p-12 text-center text-gray-600">We couldn't write your messages. Please try again.</div>
         )}
       </motion.div>
     </div>
@@ -1590,14 +1609,15 @@ const VisaRelocationModal = ({ profile, job, onClose }: { profile: UserProfile, 
 
 
   return (
-    <div role="dialog" aria-modal="true" aria-label="Visa check" className="fixed inset-0 bg-black/40 z-[70] flex items-end sm:items-center justify-center sm:p-6">
+    <div role="dialog" aria-modal="true" aria-label="Visa check" className="fixed inset-0 bg-black/40 backdrop-blur-sm z-[70] flex items-end sm:items-center justify-center sm:p-6">
       <DialogFocus />
-      <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="bg-white rounded-t-3xl sm:rounded-3xl w-full max-w-3xl overflow-hidden shadow-2xl flex flex-col max-h-[92dvh]">
+      <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="bg-white rounded-t-3xl sm:rounded-3xl w-full max-w-3xl overflow-hidden shadow-2xl flex flex-col max-h-[92dvh]">
         <div className="p-6 border-b border-gray-100 flex items-center justify-between bg-white sticky top-0 z-10">
           <div className="flex items-center space-x-3">
+            <div className="p-2.5 bg-purple-50 text-purple-600 rounded-2xl"><Plane size={22} /></div>
             <div>
               <h3 className="text-lg font-bold text-gray-900">Visa check</h3>
-              <p className="text-sm text-gray-600">Permits and papers for {job.location || 'this job'}</p>
+              <p className="text-xs text-gray-600">Permits and papers for {job.location || 'this job'}</p>
             </div>
           </div>
           <button type="button" aria-label="Close tool" data-dialog-close onClick={onClose} className="shrink-0 min-w-11 min-h-11 flex items-center justify-center rounded-full text-gray-600 hover:text-gray-900 hover:bg-gray-100"><X size={20} /></button>
@@ -1606,21 +1626,21 @@ const VisaRelocationModal = ({ profile, job, onClose }: { profile: UserProfile, 
         <ArtifactRecovery loading={loading} error={error} retry={retry} cancel={cancel}/>
         {loading ? (
           <div className="flex-1 flex flex-col items-center justify-center py-20 space-y-4">
-            <DraftSkeleton />
+            <Loader2 size={36} className="animate-spin text-purple-600" />
             <p className="text-sm font-bold text-gray-700">Checking which permits could apply...</p>
           </div>
         ) : data ? (
           <div tabIndex={0} role="region" aria-label="Results" className="p-6 overflow-y-auto space-y-6">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="p-4 bg-gray-100 border border-gray-200 rounded-2xl">
-                <span className="text-xs font-bold text-gray-800">Visa Category</span>
-                <p className="text-sm font-bold text-gray-800 mt-1">{data.visaCategory}</p>
-                <p className="text-sm text-gray-800 font-bold mt-0.5">{data.targetCountry}</p>
+              <div className="p-4 bg-purple-50 border border-purple-100 rounded-2xl">
+                <span className="text-xs font-bold text-purple-700">Permit</span>
+                <p className="text-sm font-bold text-purple-900 mt-1">{data.visaCategory}</p>
+                <p className="text-xs text-purple-600 font-bold mt-0.5">{data.targetCountry}</p>
               </div>
-              <div className="p-4 bg-gray-50 border border-gray-200 rounded-2xl">
-                <span className="text-xs font-bold text-gray-900">Estimated Score & Status</span>
-                <p className="text-lg font-bold text-gray-900 mt-1">{data.estimatedPointsScore}</p>
-                <span className="inline-block px-2 py-0.5 bg-gray-50 text-gray-900 rounded-md text-xs font-bold mt-1">{data.eligibilityStatus}</span>
+              <div className="p-4 bg-emerald-50 border border-emerald-100 rounded-2xl">
+                <span className="text-xs font-bold text-emerald-700">Your chances (estimate)</span>
+                <p className="text-lg font-bold text-emerald-900 mt-1">{data.estimatedPointsScore}</p>
+                <span className="inline-block px-2 py-0.5 bg-emerald-200 text-emerald-800 rounded-md text-xs font-bold mt-1">{data.eligibilityStatus}</span>
               </div>
             </div>
 
@@ -1629,7 +1649,7 @@ const VisaRelocationModal = ({ profile, job, onClose }: { profile: UserProfile, 
               <div className="space-y-2">
                 {data.requiredDocuments?.map((docItem: string, idx: number) => (
                   <div key={idx} className="flex items-center space-x-2 text-xs font-medium text-gray-800 p-3 bg-gray-50 rounded-xl border border-gray-100">
-                    <FileCheck size={16} className="text-gray-800 shrink-0" />
+                    <FileCheck size={16} className="text-purple-600 shrink-0" />
                     <span>{docItem}</span>
                   </div>
                 ))}
@@ -1638,13 +1658,13 @@ const VisaRelocationModal = ({ profile, job, onClose }: { profile: UserProfile, 
 
             <div className="space-y-3">
               <h4 className="text-sm font-semibold text-gray-700">After you arrive</h4>
-              <div className="p-4 bg-gray-50 border border-gray-200 rounded-2xl text-sm text-gray-700 leading-relaxed">
+              <div className="p-4 bg-gray-50 border border-gray-200 rounded-2xl text-xs text-gray-700 leading-relaxed">
                 {data.localRegistrationAdvice}
               </div>
             </div>
           </div>
         ) : (
-          <div className="p-12 text-center text-gray-600">Failed to evaluate visa eligibility.</div>
+          <div className="p-12 text-center text-gray-600">We couldn't check the permits. Please try again.</div>
         )}
       </motion.div>
     </div>
@@ -1682,16 +1702,19 @@ export const MarkAppliedModal = ({
   };
 
   return (
-    <div role="dialog" aria-modal="true" aria-label="Mark as Applied" className="fixed inset-0 bg-black/40 z-[70] flex items-end sm:items-center justify-center sm:p-6">
+    <div role="dialog" aria-modal="true" aria-label="Mark as Applied" className="fixed inset-0 bg-black/40 backdrop-blur-sm z-[70] flex items-end sm:items-center justify-center sm:p-6">
       <DialogFocus />
       <motion.div 
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
+        initial={{ opacity: 0, scale: 0.95 }}
+        animate={{ opacity: 1, scale: 1 }}
+        exit={{ opacity: 0, scale: 0.95 }}
         className="bg-white rounded-t-3xl sm:rounded-3xl w-full max-w-md overflow-hidden shadow-2xl flex flex-col"
       >
         <div className="p-6 border-b border-gray-100 flex items-center justify-between">
-          <h3 className="text-xl font-bold text-gray-900">Mark as Applied</h3>
+          <h3 className="text-lg font-bold text-gray-900 flex items-center space-x-2">
+            <span className="w-1.5 h-5 bg-emerald-500 rounded-full"></span>
+            <span>Mark as Applied</span>
+          </h3>
           <button type="button" aria-label="Close Mark as Applied" data-dialog-close disabled={save.busy} onClick={()=>save.dismiss(onClose)} className="min-w-11 min-h-11 flex items-center justify-center rounded-full text-gray-600 hover:text-gray-900 hover:bg-gray-100">
             <XCircle size={22} />
           </button>
@@ -1706,7 +1729,7 @@ export const MarkAppliedModal = ({
               required
               value={applicationCalendarDay(appliedAt) ?? ''}
               onChange={e => edit('appliedAt',()=>setAppliedAt(e.target.value))}
-              className="w-full p-3 border border-gray-200 rounded-xl outline-none focus:ring-2 focus:ring-gray-900 text-sm font-medium"
+              className="w-full p-3 border border-gray-200 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 text-sm font-medium"
             />
           </div>
 
@@ -1716,18 +1739,18 @@ export const MarkAppliedModal = ({
               rows={3}
               value={notes}
               onChange={e => edit('notes',()=>setNotes(e.target.value))}
-              placeholder="e.g. Applied via corporate site, referred by contact..."
-              className="w-full p-3 border border-gray-200 rounded-xl outline-none focus:ring-2 focus:ring-gray-900 text-sm font-medium"
+              placeholder="e.g. Applied on their website, Anna recommended me"
+              className="w-full p-3 border border-gray-200 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 text-sm font-medium"
             />
           </div>
 
           <div className="space-y-1.5 flex flex-col">
-            <label htmlFor="application-mark-2" className="text-sm font-semibold text-gray-700">Follow-up Date (Optional)</label>
+            <label htmlFor="application-mark-2" className="text-sm font-semibold text-gray-700">Follow-up date (optional)</label>
             <input id="application-mark-2" disabled={save.busy}
               type="date"
               value={followUpDate.split('T')[0]}
               onChange={e => edit('followUpDate',()=>setFollowUpDate(e.target.value))}
-              className="w-full p-3 border border-gray-200 rounded-xl outline-none focus:ring-2 focus:ring-gray-900 text-sm font-medium"
+              className="w-full p-3 border border-gray-200 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 text-sm font-medium"
             />
           </div>
 
@@ -1741,7 +1764,7 @@ export const MarkAppliedModal = ({
             </button>
             <button disabled={save.busy}
               type="submit"
-              className="flex-1 min-h-12 px-4 bg-gray-900 text-white rounded-2xl font-semibold hover:bg-gray-700 text-sm"
+              className="flex-1 min-h-12 px-4 bg-emerald-700 text-white rounded-2xl font-semibold hover:bg-emerald-800 text-sm"
             >
               Confirm Application
             </button>
@@ -1770,11 +1793,11 @@ export const DetailsModal = ({ matchData, onClose, onSave }: { matchData: any, o
   });
 
   return (
-    <div role="dialog" aria-modal="true" aria-label="Application Details" className="fixed inset-0 bg-black/40 z-[60] flex items-end sm:items-center justify-center sm:p-6">
+    <div role="dialog" aria-modal="true" aria-label="Application Details" className="fixed inset-0 bg-black/40 backdrop-blur-sm z-[60] flex items-end sm:items-center justify-center sm:p-6">
       <DialogFocus />
       <motion.div 
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
+        initial={{ opacity: 0, scale: 0.9 }}
+        animate={{ opacity: 1, scale: 1 }}
         className="bg-white rounded-t-3xl sm:rounded-3xl w-full max-w-lg overflow-hidden shadow-2xl"
       >
         <div className="p-5 sm:p-8 border-b border-gray-100 flex items-center justify-between">
@@ -1792,17 +1815,17 @@ export const DetailsModal = ({ matchData, onClose, onSave }: { matchData: any, o
                 type="date"
                 value={data.appliedAt.split('T')[0]}
                 onChange={e => {const value=e.target.value;edit('appliedAt',()=>setData(current=>({...current, appliedAt:value})));}}
-                className="w-full p-3 border border-gray-200 rounded-xl outline-none focus:ring-2 focus:ring-gray-900 text-sm"
+                className="w-full p-3 border border-gray-200 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 text-sm"
               />
             </div>
             <div className="space-y-2">
-              <label htmlFor="application-details-1" className="text-sm font-semibold text-gray-700">CV Version</label>
+              <label htmlFor="application-details-1" className="text-sm font-semibold text-gray-700">CV version</label>
               <input id="application-details-1" disabled={save.busy}
                 type="text"
                 value={data.cvVersionUsed}
                 onChange={e => {const value=e.target.value;edit('cvVersionUsed',()=>setData(current=>({...current, cvVersionUsed:value})));}}
-                placeholder="e.g. V1, Tailored"
-                className="w-full p-3 border border-gray-200 rounded-xl outline-none focus:ring-2 focus:ring-gray-900 text-sm"
+                placeholder="e.g. English version"
+                className="w-full p-3 border border-gray-200 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 text-sm"
               />
             </div>
           </div>
@@ -1814,7 +1837,7 @@ export const DetailsModal = ({ matchData, onClose, onSave }: { matchData: any, o
                 type="date"
                 value={data.interviewDate.split('T')[0]}
                 onChange={e => {const value=e.target.value;edit('interviewDate',()=>setData(current=>({...current, interviewDate:value})));}}
-                className="w-full p-3 border border-gray-200 rounded-xl outline-none focus:ring-2 focus:ring-gray-900 text-sm"
+                className="w-full p-3 border border-gray-200 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 text-sm"
               />
             </div>
             <div className="space-y-2">
@@ -1823,7 +1846,7 @@ export const DetailsModal = ({ matchData, onClose, onSave }: { matchData: any, o
                 type="date"
                 value={data.followUpDate.split('T')[0]}
                 onChange={e => {const value=e.target.value;edit('followUpDate',()=>setData(current=>({...current, followUpDate:value})));}}
-                className="w-full p-3 border border-gray-200 rounded-xl outline-none focus:ring-2 focus:ring-gray-900 text-sm"
+                className="w-full p-3 border border-gray-200 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 text-sm"
               />
             </div>
           </div>
@@ -1834,8 +1857,8 @@ export const DetailsModal = ({ matchData, onClose, onSave }: { matchData: any, o
                value={data.notes}
                onChange={e => {const value=e.target.value;edit('notes',()=>setData(current=>({...current, notes:value})));}}
                rows={4}
-               placeholder="Add internal notes about the role, recruiter, or process..."
-               className="w-full p-3 border border-gray-200 rounded-xl outline-none focus:ring-2 focus:ring-gray-900 text-sm"
+               placeholder="Add notes for yourself, e.g. who you spoke to"
+               className="w-full p-3 border border-gray-200 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 text-sm"
              />
           </div>
         </div>
@@ -1850,7 +1873,7 @@ export const DetailsModal = ({ matchData, onClose, onSave }: { matchData: any, o
           </button>
           <button disabled={save.busy}
             onClick={() => {if(renderedRevision===draftRevision.current)void save.run(()=>onSave({...data},baseline.current),onClose);}}
-            className="flex-1 px-6 py-4 bg-gray-900 text-white rounded-2xl font-bold hover:bg-gray-700 transition-all"
+            className="flex-1 px-6 py-4 bg-indigo-600 text-white rounded-2xl font-bold hover:bg-indigo-700 shadow-lg shadow-indigo-100 active:scale-95 transition-all"
           >
             Save Details
           </button>
@@ -1883,9 +1906,9 @@ function applicationCalendarDay(value: unknown) {
 }
 
 const WORK_MODES: Record<string, string> = { remote: 'Remote', hybrid: 'Hybrid', 'on-site': 'On-site' };
-const RECOMMENDATIONS: Record<string, string> = {
-  'apply now': 'Great fit',
-  'maybe apply': 'Possible fit',
+const RECOMMENDATIONS: Record<string, { label: string; color: string }> = {
+  'apply now': { label: 'Great fit', color: 'bg-emerald-100 text-emerald-800' },
+  'maybe apply': { label: 'Possible fit', color: 'bg-amber-100 text-amber-800' },
 };
 
 function timeSince(date: string) {
@@ -1895,14 +1918,6 @@ function timeSince(date: string) {
   const days = Math.floor(hours / 24);
   return days === 1 ? 'yesterday' : `${days} days ago`;
 }
-
-/** The score as a signpost that points at the job. */
-const ScoreSign = ({ score }: { score: number }) => (
-  <p className={`blade shrink-0 w-18 pl-2.5 py-1.5 text-gray-900 ${score >= 80 ? 'bg-sign' : score >= 50 ? 'bg-sign-soft' : 'bg-gray-100'}`}>
-    <span className="block text-2xl font-bold leading-none">{score}</span>
-    <span className="text-xs font-medium">of 100</span>
-  </p>
-);
 
 export const JobCard: React.FC<JobCardProps> = ({ profile, job, onUpdateStatus, onUpdateDetails, isTracker }) => {
   const statusSave=useConfirmedSave();
@@ -1926,31 +1941,38 @@ export const JobCard: React.FC<JobCardProps> = ({ profile, job, onUpdateStatus, 
   const { score = 0, reasons = [], risks = [], status, recommendedAction } = job.matchData;
   const hasApplyLink = !!job.applyUrl && job.applyUrl !== "#";
   const tools = [
-    { label: 'Tailor CV', hint: 'Adapt it to this job', open: () => setShowTailoring(true) },
-    { label: 'Cover letter', hint: 'Anschreiben, ready to edit', open: () => setShowCoverLetter(true) },
-    { label: 'Interview prep', hint: 'Likely questions', open: () => setShowPrep(true) },
-    { label: 'Salary and tax', hint: 'What you could earn', open: () => setShowSalary(true) },
-    { label: 'Skill roadmap', hint: 'Close gaps in 14 days', open: () => setShowSkillGap(true) },
-    { label: 'Recruiter message', hint: 'For XING and LinkedIn', open: () => setShowOutreach(true) },
-    { label: 'Visa check', hint: 'Permits and papers', open: () => setShowVisa(true) },
+    { label: 'Tailor CV', hint: 'Adapt it to this job', icon: FileText, open: () => setShowTailoring(true) },
+    { label: 'Cover letter', hint: 'Anschreiben, ready to edit', icon: FileEdit, open: () => setShowCoverLetter(true) },
+    { label: 'Interview prep', hint: 'Likely questions', icon: BrainCircuit, open: () => setShowPrep(true) },
+    { label: 'Salary and tax', hint: 'What you could earn', icon: DollarSign, open: () => setShowSalary(true) },
+    { label: 'Skill roadmap', hint: 'A plan for 14 days', icon: BookOpen, open: () => setShowSkillGap(true) },
+    { label: 'Recruiter message', hint: 'For XING and LinkedIn', icon: Send, open: () => setShowOutreach(true) },
+    { label: 'Visa check', hint: 'Permits and papers', icon: Plane, open: () => setShowVisa(true) },
   ];
   const quickButton = "min-h-11 px-4 rounded-xl text-sm font-semibold flex items-center justify-center gap-2 border transition-colors disabled:opacity-50";
 
   return (
-    <article className="py-6 border-t border-gray-300">
-      <div className="flex items-start gap-3 sm:gap-4">
-        <ScoreSign score={score} />
+    <motion.div
+      initial={{ opacity: 0, y: 12 }}
+      animate={{ opacity: 1, y: 0 }}
+      className="bg-white border border-gray-200/70 p-4 sm:p-6 rounded-3xl shadow-xs hover:shadow-md transition-shadow"
+    >
+      <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
           <p className="text-sm text-gray-600">
-            <span className="font-semibold text-gray-900">{job.company}</span>
+            <span className="font-semibold text-indigo-700">{job.company}</span>
             {job.location && <> · {job.location}</>}
             {job.remoteType && job.remoteType !== 'unknown' && <> · {WORK_MODES[job.remoteType]}</>}
           </p>
-          <h3 className="text-xl sm:text-2xl font-bold text-gray-900 leading-tight wrap-break-word">{job.title}</h3>
+          <h3 className="mt-1 text-lg sm:text-xl font-bold text-gray-900 leading-snug wrap-break-word">{job.title}</h3>
+        </div>
+        <div className={`shrink-0 w-16 py-2 rounded-2xl text-center ${score >= 80 ? 'bg-emerald-50 text-emerald-800' : score >= 50 ? 'bg-indigo-50 text-indigo-800' : 'bg-gray-100 text-gray-700'}`}>
+          <span className="block text-2xl font-bold leading-none">{score}</span>
+          <span className="text-xs font-medium">of 100</span>
         </div>
       </div>
 
-      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+      <div className="mt-3 flex flex-wrap items-center gap-2">
         <StatusSelector
           status={status || 'new'}
           onStatusChange={(s) => {
@@ -1962,38 +1984,38 @@ export const JobCard: React.FC<JobCardProps> = ({ profile, job, onUpdateStatus, 
           }}
         />
         {!isTracker && RECOMMENDATIONS[recommendedAction] && (
-          <span className="text-sm font-semibold text-gray-900">{RECOMMENDATIONS[recommendedAction]}</span>
+          <span className={`px-3 py-1.5 rounded-xl text-sm font-semibold ${RECOMMENDATIONS[recommendedAction].color}`}>{RECOMMENDATIONS[recommendedAction].label}</span>
         )}
-        {job.salaryText && <span className="text-sm text-gray-700">{job.salaryText}</span>}
+        {job.salaryText && <span className="px-3 py-1.5 rounded-xl text-sm font-semibold bg-emerald-50 text-emerald-800">{job.salaryText}</span>}
       </div>
 
       {isTracker ? (
-        <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-1 text-sm text-gray-700">
+        <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-1 px-4 py-2 bg-gray-50 rounded-2xl text-sm text-gray-700">
           <span className="flex items-center gap-2 min-h-9">
-            <Calendar size={16} className="text-gray-900" aria-hidden="true" />
+            <Calendar size={16} className="text-indigo-700" aria-hidden="true" />
             <span>Applied: {formatApplicationCalendarDate(job.matchData.appliedAt)}</span>
           </span>
           {job.matchData.interviewDate && (
             <span className="flex items-center gap-2 min-h-9">
-              <Clock size={16} className="text-gray-800" aria-hidden="true" />
+              <Clock size={16} className="text-pink-700" aria-hidden="true" />
               <span>Interview: {formatApplicationCalendarDate(job.matchData.interviewDate)}</span>
             </span>
           )}
-          <button type="button" onClick={() => setShowDetails(true)} className="min-h-11 flex items-center gap-2 text-gray-900 font-semibold hover:underline">
+          <button type="button" onClick={() => setShowDetails(true)} className="min-h-11 flex items-center gap-2 text-indigo-700 font-semibold hover:underline">
             <Edit3 size={16} aria-hidden="true" />
-            <span>Update Tracker</span>
+            <span>Edit details</span>
           </button>
         </div>
       ) : (
         <>
           {/* Wide screens list the reasons below, so the summary would only repeat them. */}
-          <p className={`mt-3 text-gray-700 leading-relaxed line-clamp-2 ${reasons.length > 0 ? 'md:hidden' : ''}`}>
+          <p className={`mt-3 text-sm text-gray-600 leading-relaxed line-clamp-2 ${reasons.length > 0 ? 'md:hidden' : ''}`}>
             {job.matchData.explanation || job.description.slice(0, 150) + "..."}
           </p>
           {(reasons.length > 0 || risks.length > 0) && (
             <>
               <button type="button" aria-expanded={showReasons} onClick={() => setShowReasons(open => !open)}
-                className="md:hidden min-h-11 flex items-center gap-1.5 text-sm font-semibold text-gray-900 underline underline-offset-4 decoration-gray-300">
+                className="md:hidden min-h-11 flex items-center gap-1.5 text-sm font-semibold text-indigo-700">
                 Why this score?
                 <ChevronDown size={16} aria-hidden="true" className={`transition-transform ${showReasons ? 'rotate-180' : ''}`} />
               </button>
@@ -2026,8 +2048,8 @@ export const JobCard: React.FC<JobCardProps> = ({ profile, job, onUpdateStatus, 
         {hasApplyLink ? (
           <a href={job.applyUrl} target="_blank" rel="noopener noreferrer"
             onClick={() => { trackEvent(profile.userId, "apply_link_clicked", { jobId: job.id }); }}
-            className={`min-h-12 sm:min-h-11 px-5 rounded-xl text-sm font-semibold flex items-center justify-center gap-2 transition ${isTracker ? 'border border-gray-200 text-gray-800 hover:bg-gray-50' : 'bg-gray-900 text-white hover:bg-gray-700'}`}>
-            {isTracker ? 'Open job page' : 'Apply on Company Site'}
+            className={`min-h-12 sm:min-h-11 px-5 rounded-xl text-sm font-semibold flex items-center justify-center gap-2 active:scale-[0.98] transition ${isTracker ? 'border border-gray-200 text-gray-800 hover:bg-gray-50' : 'bg-indigo-600 text-white hover:bg-indigo-700'}`}>
+            {isTracker ? 'Open job page' : 'Apply on company site'}
             <ExternalLink size={16} aria-hidden="true" />
           </a>
         ) : <p className="min-h-11 flex items-center text-sm text-gray-600">This job has no apply link. Try the company's website.</p>}
@@ -2045,17 +2067,18 @@ export const JobCard: React.FC<JobCardProps> = ({ profile, job, onUpdateStatus, 
             </button>
             <button type="button" onClick={() => setShowMarkAppliedModal(true)}
               className={`${quickButton} max-sm:px-2 bg-white text-gray-700 border-gray-200 hover:bg-gray-50`}>
-              <CheckCircle size={16} aria-hidden="true" />
-              <span>Mark Applied</span>
+              <CheckCircle size={16} className="shrink-0" aria-hidden="true" />
+              <span>I applied</span>
             </button>
           </div>
         )}
       </div>
 
-      <div className="mt-2 flex items-center justify-between gap-2">
+      <div className="mt-4 pt-2 border-t border-gray-100 flex items-center justify-between gap-2">
         <button type="button" aria-expanded={showTools} onClick={() => setShowTools(open => !open)}
-          className="min-h-11 flex items-center gap-2 text-sm font-semibold text-gray-900 underline underline-offset-4 decoration-gray-300 hover:decoration-gray-900">
-          Help with this application
+          className="min-h-11 flex items-center gap-2 text-sm font-semibold text-indigo-700">
+          <Sparkles size={16} aria-hidden="true" />
+          <span className="text-left">Help with this application</span>
           <ChevronDown size={16} aria-hidden="true" className={`transition-transform ${showTools ? 'rotate-180' : ''}`} />
         </button>
         <div className="flex items-center gap-1">
@@ -2068,12 +2091,13 @@ export const JobCard: React.FC<JobCardProps> = ({ profile, job, onUpdateStatus, 
       </div>
       {showTools && (
         <>
-        <p className="mt-1 text-sm text-gray-600">AI writes these drafts. Check them before you use them.</p>
-        <ul className="mt-3 grid grid-cols-1 min-[360px]:grid-cols-2 lg:grid-cols-4 gap-2">
-          {tools.map(({ label, hint, open }) => (
+        <p className="mt-1 mb-3 text-sm text-gray-600">AI writes these drafts. Check them before you use them.</p>
+        <ul className="grid grid-cols-1 min-[360px]:grid-cols-2 lg:grid-cols-4 gap-2">
+          {tools.map(({ label, hint, icon: Icon, open }) => (
             <li key={label}>
-              <button type="button" onClick={open} className="w-full h-full p-3 rounded-xl border border-gray-300 hover:border-gray-900 text-left">
-                <span className="block text-sm font-semibold text-gray-900">{label}</span>
+              <button type="button" onClick={open} className="w-full h-full p-3 rounded-2xl bg-indigo-50/60 hover:bg-indigo-100 text-left">
+                <Icon size={18} className="text-indigo-700" aria-hidden="true" />
+                <span className="mt-1.5 block text-sm font-semibold text-gray-900">{label}</span>
                 <span className="block text-xs text-gray-600">{hint}</span>
               </button>
             </li>
@@ -2154,7 +2178,7 @@ export const JobCard: React.FC<JobCardProps> = ({ profile, job, onUpdateStatus, 
         />
       )}
       {showReport && <ReportJob userId={profile.userId} jobId={job.id} title={`${job.title} at ${job.company}`} onClose={() => setShowReport(false)} />}
-    </article>
+    </motion.div>
   );
 };
 
@@ -2238,148 +2262,160 @@ const Dashboard = ({
     <div className="max-w-6xl mx-auto px-4 sm:px-6">
       <div className="flex items-center justify-between gap-3 mb-5">
         <div>
-          <h1 className="text-2xl min-[360px]:text-3xl sm:text-4xl font-bold text-gray-900 leading-tight">{isSearch ? 'Your matches' : reviewingFollowUps ? 'Follow-ups due' : 'Your applications'}</h1>
+          <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 tracking-tight">{isSearch ? 'Your matches' : reviewingFollowUps ? 'Follow-ups due' : 'Your applications'}</h1>
           {isSearch
-            ? <p className="text-gray-600">{counters.new} new, {counters.saved} saved</p>
-            : <p role="status" className="text-gray-600">{filteredMatches.length} {reviewingFollowUps ? 'due for follow-up' : filteredMatches.length === 1 ? 'active application' : 'active applications'}</p>}
+            ? <p className="mt-0.5 text-sm text-gray-600">{counters.new} new, {counters.saved} saved</p>
+            : <p role="status" className="mt-0.5 text-sm text-gray-600">{filteredMatches.length} {reviewingFollowUps ? 'due for follow-up' : filteredMatches.length === 1 ? 'active application' : 'active applications'}</p>}
         </div>
         {isSearch && <button
           type="button"
           onClick={onRefresh}
           disabled={isRefreshing}
-          aria-label={isRefreshing ? "Searching for jobs" : "Refresh Matches"}
+          aria-label={isRefreshing ? "Searching for jobs" : "Search again"}
           className="shrink-0 min-h-11 flex items-center gap-2 px-4 bg-white border border-gray-200 rounded-xl text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-60"
         >
           <RefreshCw className={isRefreshing ? "animate-spin" : ""} size={18} />
-          <span>{isRefreshing ? "Searching..." : <>Refresh<span className="hidden sm:inline"> Matches</span></>}</span>
+          <span>{isRefreshing ? "Searching..." : "Search again"}</span>
         </button>}
       </div>
       <SourceHealthNotice message={sourceWarning} />
-      {!isSearch && (
-        <dl className="mb-6 flex justify-between sm:grid sm:grid-cols-5 border-y border-gray-300 divide-gray-200 sm:divide-x">
+      {!isSearch && <div className="mb-6">
+        <div className="grid grid-cols-6 sm:grid-cols-5 gap-2 sm:gap-3">
           {[
-            { label: 'Applied', count: counters.applied },
-            { label: 'Follow-ups', count: counters.followUps },
-            { label: 'Interviews', count: counters.interviews },
-            { label: 'Offers', count: counters.offers },
-            { label: 'Rejected', count: counters.rejected },
-          ].map(({ label, count }) => (
-            <div key={label} className="py-3 sm:px-4 sm:first:pl-0 flex flex-col-reverse">
-              <dt className="text-xs sm:text-sm text-gray-600">{label}</dt>
-              <dd className={`text-2xl font-bold ${count ? 'text-gray-900' : 'text-gray-500'}`}>{count}</dd>
+            { label: 'Applied', count: counters.applied, icon: Briefcase, color: 'text-indigo-600', bg: 'bg-indigo-50' },
+            { label: 'Interviews', count: counters.interviews, icon: Clock, color: 'text-pink-700', bg: 'bg-pink-50' },
+            { label: 'Follow-ups', count: counters.followUps, icon: MessageSquare, color: 'text-purple-600', bg: 'bg-purple-50' },
+            { label: 'Rejected', count: counters.rejected, icon: XCircle, color: 'text-red-600', bg: 'bg-red-50' },
+            { label: 'Offers', count: counters.offers, icon: Star, color: 'text-emerald-700', bg: 'bg-emerald-50' },
+          ].map((c, i) => (
+            <div key={i} className={`px-1.5 py-2.5 sm:p-4 flex flex-col items-center sm:items-start bg-white border border-gray-200/70 rounded-2xl ${i < 2 ? 'col-span-3 sm:col-span-1' : 'col-span-2 sm:col-span-1'}`}>
+              <div className={`hidden sm:flex w-9 h-9 ${c.bg} ${c.color} rounded-xl items-center justify-center mb-2`}>
+                <c.icon size={18} />
+              </div>
+              <p className="text-xs sm:text-sm font-medium text-gray-600 whitespace-nowrap">{c.label}</p>
+              <p className="text-xl sm:text-2xl font-bold text-gray-900">{c.count}</p>
             </div>
           ))}
-        </dl>
-      )}
+        </div>
+      </div>}
 
       {unsavedChanges.length > 0 && (
         <div className="mb-8 p-6 bg-amber-50 border border-amber-100 rounded-3xl flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="flex items-center space-x-4">
-            <div className="p-3 bg-white rounded-2xl text-amber-700">
+            <div className="p-3 bg-white rounded-2xl text-amber-700 shadow-sm">
               <AlertCircle size={24} className="text-amber-700" />
             </div>
             <div>
-              <p className="text-sm font-bold text-amber-900 mb-1">Unsaved Tracker Changes ({unsavedChanges.length})</p>
-              <p className="text-sm text-amber-700">Your job tracking choices are saved locally. Click to synchronize them to Cloud Firestore securely.</p>
+              <p className="text-sm font-bold text-amber-900 mb-1">Changes not saved yet ({unsavedChanges.length})</p>
+              <p className="text-xs text-amber-700">They are only on this device. Save them to your account.</p>
             </div>
           </div>
           <button 
             type="button"
             onClick={onSyncToCloud}
             disabled={isSyncing}
-            className="px-6 py-3 bg-amber-600 text-white rounded-xl text-sm font-bold hover:bg-amber-700 transition-all disabled:opacity-50 flex items-center space-x-2 shrink-0"
+            className="px-6 py-3 bg-amber-600 text-white rounded-xl text-sm font-bold shadow-lg shadow-amber-100 hover:bg-amber-700 transition-all active:scale-95 disabled:opacity-50 flex items-center space-x-2 shrink-0"
           >
             <Save size={16} />
-            <span>{isSyncing ? "Syncing..." : "Sync Tracker with Cloud"}</span>
+            <span>{isSyncing ? "Saving..." : "Save to my account"}</span>
           </button>
         </div>
       )}
 
-      {dueFollowUps.length > 0 && !reviewingFollowUps && (
-        <div className="mb-6 p-4 bg-sign-soft rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <p className="text-gray-900">You have {dueFollowUps.length} application{dueFollowUps.length > 1 ? 's' : ''} waiting for a follow-up.</p>
-          <button
+      {dueFollowUps.length > 0 && (
+        <div className="mb-6 p-4 sm:p-5 bg-purple-50 border border-purple-100 rounded-3xl flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="flex items-center space-x-4">
+            <div className="p-3 bg-white rounded-2xl text-purple-600 shadow-sm">
+              <BellRing size={24} />
+            </div>
+            <div>
+              <p className="text-sm font-bold text-purple-900 mb-1">Follow-ups due</p>
+              <p className="text-xs text-purple-700">You have {dueFollowUps.length} application{dueFollowUps.length > 1 ? 's' : ''} waiting for a follow-up.</p>
+            </div>
+          </div>
+          <button 
             type="button"
+            aria-pressed={reviewingFollowUps}
             onClick={() => onTabChange("followups")}
-            className="min-h-11 px-5 bg-gray-900 text-white rounded-xl text-sm font-semibold hover:bg-gray-700"
+            className="px-6 py-3 bg-purple-600 text-white rounded-xl text-sm font-bold shadow-lg shadow-purple-100 hover:bg-purple-700 transition-all active:scale-95"
           >
             Show follow-ups
           </button>
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-4 lg:grid-rows-[auto_1fr] gap-4 lg:gap-10">
+      <div className="grid grid-cols-1 lg:grid-cols-4 lg:grid-rows-[auto_1fr] gap-4 lg:gap-6">
         <div className={reviewingFollowUps ? 'hidden' : 'lg:col-start-1'}>
-          {!reviewingFollowUps && <div className="max-lg:border max-lg:border-gray-300 rounded-2xl">
+          {!reviewingFollowUps && <div className="bg-white border border-gray-200/70 rounded-2xl lg:rounded-3xl lg:p-5">
             <button type="button" aria-expanded={showFilters} aria-controls="dashboard-filters" onClick={() => setShowFilters(open => !open)}
               className="lg:hidden w-full min-h-12 px-4 flex items-center gap-2 text-sm font-semibold text-gray-800">
               <SlidersHorizontal size={18} aria-hidden="true" />
               Filters
-              {activeFilters > 0 && <span className="px-2 py-0.5 rounded-full bg-gray-900 text-white text-xs">{activeFilters} on</span>}
+              {activeFilters > 0 && <span className="px-2 py-0.5 rounded-full bg-indigo-600 text-white text-xs">{activeFilters} on</span>}
               <ChevronDown size={18} aria-hidden="true" className={`ml-auto transition-transform ${showFilters ? 'rotate-180' : ''}`} />
             </button>
             <h2 className="hidden lg:block font-bold text-gray-900 mb-4">Filters</h2>
 
             <div id="dashboard-filters" className={`lg:block max-lg:p-4 max-lg:pt-1 space-y-5 ${showFilters ? '' : 'hidden'}`}>
               <div className="space-y-3">
-                <p className="text-sm font-semibold text-gray-700">Match Quality</p>
+                <p className="text-sm font-semibold text-gray-700">How well it fits</p>
                 <div className="flex flex-col gap-2">
                   <button 
                     type="button"
                     aria-pressed={minScore === 80}
                     onClick={() => setFilters(current => ({ ...current, minScore: current.minScore === 80 ? null : 80 }))}
-                    className={`text-left min-h-11 px-4 rounded-xl text-sm font-semibold transition-colors ${minScore === 80 ? 'bg-gray-900 text-white ' : 'bg-gray-50 text-gray-700 hover:bg-gray-100'}`}
+                    className={`text-left min-h-11 px-4 rounded-xl text-sm font-semibold transition-colors ${minScore === 80 ? 'bg-indigo-600 text-white ' : 'bg-gray-50 text-gray-700 hover:bg-gray-100'}`}
                   >
-                    Score &gt; 80
+                    80 points or more
                   </button>
                   <button 
                     type="button"
                     aria-pressed={applyNowOnly}
                     onClick={() => setFilters(current => ({ ...current, applyNowOnly: !current.applyNowOnly }))}
-                    className={`text-left min-h-11 px-4 rounded-xl text-sm font-semibold transition-colors ${applyNowOnly ? 'bg-gray-900 text-white ' : 'bg-gray-50 text-gray-700 hover:bg-gray-100'}`}
+                    className={`text-left min-h-11 px-4 rounded-xl text-sm font-semibold transition-colors ${applyNowOnly ? 'bg-emerald-700 text-white ' : 'bg-gray-50 text-gray-700 hover:bg-gray-100'}`}
                   >
-                    Recommended: Apply Now
+                    Great fit only
                   </button>
                 </div>
               </div>
 
               <div className="space-y-3">
-                <label htmlFor="dashboard-work-mode" className="text-sm font-semibold text-gray-700">Work Mode</label>
+                <label htmlFor="dashboard-work-mode" className="text-sm font-semibold text-gray-700">Work from home</label>
                 <select id="dashboard-work-mode" 
                   value={workMode}
                   onChange={event => {
                     const workMode = event.target.value;
                     setFilters(current => ({ ...current, workMode }));
                   }}
-                  className="w-full min-h-11 px-3 bg-gray-50 rounded-xl outline-none focus:ring-2 focus:ring-gray-900 font-semibold text-sm text-gray-700"
+                  className="w-full min-h-11 px-3 bg-gray-50 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 font-semibold text-sm text-gray-700"
                 >
-                  <option value="any">Any Mode</option>
-                  <option value="remote">Fully Remote</option>
-                  <option value="hybrid">Hybrid</option>
-                  <option value="on-site">On-site</option>
+                  <option value="any">Any</option>
+                  <option value="remote">Only from home</option>
+                  <option value="hybrid">Some days from home</option>
+                  <option value="on-site">At the workplace</option>
                 </select>
               </div>
 
               <div className="space-y-3">
-                <p className="text-sm font-semibold text-gray-700">Extras</p>
+                <p className="text-sm font-semibold text-gray-700">Salary</p>
                 <div className="space-y-2">
                   <label className="flex items-center gap-3 min-h-11 px-4 bg-gray-50 rounded-xl cursor-pointer hover:bg-gray-100 transition-all">
-                    <input type="checkbox" checked={hasSalary} onChange={() => setFilters(current => ({ ...current, hasSalary: !current.hasSalary }))} className="w-5 h-5 accent-gray-900" />
-                    <span className="text-sm font-semibold text-gray-700">Salary Disclosed</span>
+                    <input type="checkbox" checked={hasSalary} onChange={() => setFilters(current => ({ ...current, hasSalary: !current.hasSalary }))} className="w-5 h-5 accent-indigo-600" />
+                    <span className="text-sm font-semibold text-gray-700">Shows the salary</span>
                   </label>
                 </div>
               </div>
 
               <div className="space-y-3">
-                <p className="text-sm font-semibold text-gray-700">Quick Views</p>
+                <p className="text-sm font-semibold text-gray-700">Status</p>
                 <div className="flex flex-col gap-2">
                   <button
                     type="button"
                     aria-pressed={statusOnly}
                     onClick={() => setFilters(current => ({ ...current, statusOnly: !current.statusOnly }))}
-                    className={`text-left min-h-11 px-4 rounded-xl text-sm font-semibold transition-colors ${statusOnly ? 'bg-gray-900 text-white' : 'bg-gray-50 text-gray-600 hover:bg-gray-100'}`}
+                    className={`text-left min-h-11 px-4 rounded-xl text-sm font-semibold transition-colors ${statusOnly ? 'bg-indigo-600 text-white' : 'bg-gray-50 text-gray-600 hover:bg-gray-100'}`}
                   >
-                    {isSearch ? 'Show Saved Only' : 'Show Applied Only'}
+                    {isSearch ? 'Saved only' : 'Applied only'}
                   </button>
                 </div>
               </div>
@@ -2387,9 +2423,9 @@ const Dashboard = ({
               <button 
                 type="button"
                 onClick={() => setFilters(defaultFilters)}
-                className="w-full min-h-11 text-sm font-semibold text-gray-900 hover:underline"
+                className="w-full min-h-11 text-sm font-semibold text-indigo-700 hover:underline"
               >
-                Clear All Filters
+                Clear filters
               </button>
             </div>
           </div>}
@@ -2399,16 +2435,17 @@ const Dashboard = ({
           {isSearch ? (
             <>
               <AddJobByUrl profile={profile} onAdded={onJobAdded} />
-              <div>
+              <div className="space-y-4">
                 {filteredMatches.map((job) => (
                     <JobCard key={job.id} profile={profile} job={job} onUpdateStatus={onUpdateStatus} onUpdateDetails={onUpdateDetails} />
                   ))}
                 {filteredMatches.length === 0 && (
-                  <div className="py-10 border-t border-gray-300">
-                    <p className="text-xl text-gray-900 font-bold">{viewMatches.length ? 'No matches fit these filters' : 'No matches yet'}</p>
-                    <p className="mt-1 text-gray-600">{viewMatches.length ? 'Clear the filters to see all your matches.' : 'Search now, or loosen your preferences if nothing turns up.'}</p>
+                  <div className="px-6 py-14 text-center bg-white border border-gray-200/70 rounded-3xl">
+                    <span className="mx-auto mb-4 w-16 h-16 rounded-3xl bg-indigo-50 text-indigo-600 flex items-center justify-center"><Search size={28} aria-hidden="true" /></span>
+                    <p className="text-lg text-gray-900 font-bold">{viewMatches.length ? 'No matches fit these filters' : 'No matches yet'}</p>
+                    <p className="mt-1 text-gray-600">{viewMatches.length ? 'Clear the filters to see all your matches.' : 'Search now. If nothing turns up, ask for less in your preferences.'}</p>
                     <button type="button" disabled={isRefreshing} onClick={viewMatches.length ? () => setFilters(defaultFilters) : onRefresh}
-                      className="mt-5 min-h-12 px-6 rounded-2xl bg-gray-900 hover:bg-gray-700 text-white font-semibold disabled:opacity-60">
+                      className="mt-5 min-h-12 px-6 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold disabled:opacity-60">
                       {viewMatches.length ? 'Show all matches' : isRefreshing ? 'Searching...' : 'Search for jobs'}
                     </button>
                   </div>
@@ -2418,21 +2455,22 @@ const Dashboard = ({
           ) : (
             <>
               {reviewingFollowUps && (
-                <button type="button" onClick={() => onTabChange("tracker")} className="mb-4 min-h-11 rounded-xl border border-gray-300 px-4 text-sm font-bold text-gray-900 focus-visible:outline-gray-900">
+                <button type="button" onClick={() => onTabChange("tracker")} className="mb-4 min-h-11 rounded-xl border border-indigo-200 px-4 text-sm font-bold text-indigo-700 focus-visible:outline-indigo-600">
                   Back to all applications
                 </button>
               )}
 
-              <div>
+              <div className="space-y-4">
                 {filteredMatches.map((job) => (
                   <JobCard key={job.id} profile={profile} job={job} onUpdateStatus={onUpdateStatus} onUpdateDetails={onUpdateDetails} isTracker />
                 ))}
                 {filteredMatches.length === 0 && (
-                  <div className="py-10 border-t border-gray-300">
-                    <p className="text-xl text-gray-900 font-bold">{reviewingFollowUps ? 'No follow-ups due' : viewMatches.length ? 'No applications match your filters' : 'No applications tracked yet'}</p>
+                  <div className="px-6 py-14 text-center bg-white border border-gray-200/70 rounded-3xl">
+                    <span className="mx-auto mb-4 w-16 h-16 rounded-3xl bg-indigo-50 text-indigo-600 flex items-center justify-center"><Briefcase size={28} aria-hidden="true" /></span>
+                    <p className="text-lg text-gray-900 font-bold">{reviewingFollowUps ? 'No follow-ups due' : viewMatches.length ? 'No applications match your filters' : 'No applications yet'}</p>
                     {!viewMatches.length && !reviewingFollowUps && <>
-                      <p className="mt-1 text-gray-600">When you apply for a job, tap Mark Applied on it. It then shows up here with its dates and your notes.</p>
-                      <button type="button" onClick={() => onTabChange('search')} className="mt-5 min-h-12 px-6 rounded-2xl bg-gray-900 hover:bg-gray-700 text-white font-semibold">See my matches</button>
+                      <p className="mt-1 text-gray-600">When you apply for a job, tap "I applied" on it. It then shows up here with its dates and your notes.</p>
+                      <button type="button" onClick={() => onTabChange('search')} className="mt-5 min-h-12 px-6 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold">See my matches</button>
                     </>}
                   </div>
                 )}
@@ -2441,12 +2479,12 @@ const Dashboard = ({
           )}
         </div>
 
-        <section aria-labelledby="dashboard-profile" className="lg:col-start-1 self-start pt-5 border-t border-gray-300">
+        <section aria-labelledby="dashboard-profile" className="lg:col-start-1 self-start p-5 bg-white border border-gray-200/70 rounded-3xl">
           <h2 id="dashboard-profile" className="font-bold text-gray-900">Your profile</h2>
           <p className="mt-2 text-sm text-gray-600">Level: <span className="font-medium text-gray-900 capitalize">{profile.seniority}</span></p>
-          <ul aria-label="Your skills" className="mt-1 flex flex-wrap gap-x-1">
+          <ul aria-label="Your skills" className="mt-3 flex flex-wrap gap-2">
             {profile.skills.slice(0, 8).map((s, i) => (
-              <li key={i} className="text-sm text-gray-700 not-last:after:content-[',']">{s}</li>
+              <li key={i} className="px-2.5 py-1 bg-gray-100 text-gray-700 rounded-lg text-sm">{s}</li>
             ))}
           </ul>
         </section>
@@ -2456,7 +2494,7 @@ const Dashboard = ({
 };
 
 export const ProfileRecoveryNotice=({busy,error,onReload}:{busy:boolean;error:string|null;onReload:()=>void})=><section aria-label="Saved profile recovery" className="max-w-2xl mx-auto p-6 border border-amber-300 rounded-2xl">
-  <p role="status">Profile save needs verification. Your draft is kept. Reload saved profile before processing or saving again; review the stored version before continuing.</p>
+  <p role="status">We're not sure your profile was saved. Your changes are still here. Load the saved profile and check it before you save again.</p>
   {error&&<p role="alert">{error}</p>}<button type="button" disabled={busy} onClick={onReload} className="underline min-h-12 px-3 py-3">{busy?'Loading saved profile...':'Reload saved profile'}</button>
 </section>;
 
@@ -2518,7 +2556,7 @@ export default function App() {
   const failAuthVerification=()=>{
     accountGeneration.current++;profileWriteGuard.current.invalidate();cancelSignIn();
     setIsAdminUser(false);setUser(null);setProfile(null);setMatches([]);setSourceWarning(null);setRestoreError(null);setHasParsedCv(false);setHasFetchedJobs(false);setLastParsedText(null);setParseError(null);setView('hero');
-    setAuthLoading(false);setIsLoading(false);setAuthError('Your sign-in could not be verified. Private results are hidden. Reload to try again.');
+    setAuthLoading(false);setIsLoading(false);setAuthError("We couldn't sign you in, so your jobs are hidden. Reload to try again.");
   };
   useEffect(() => {
     let unsubscribe = () => {};
@@ -2749,7 +2787,7 @@ export default function App() {
           tx.update(ref,patch);
           return patch;
         })});
-      if(generation!==accountGeneration.current)throw Error("Account changed. Reload your own results before saving.");
+      if(generation!==accountGeneration.current)throw Error("You switched accounts. Reload the page before you save.");
       setMatches(previous=>previous.map(m=>m.id===jobId?{...m,matchData:{...m.matchData,...patch}}:m));
     }finally{pendingApplicationEdits.current.delete(key);}
   };
@@ -2792,7 +2830,7 @@ export default function App() {
       const newProfile={...data,userId:uid,privacySettings:privacy,hasFetchedJobs:false,updatedAt:new Date().toISOString()};
       await saveParsedProfile(newProfile,generation,check);check();
       setLastParsedText(text);trackEvent(uid,'cv_upload',{confidence:data.parsingConfidence});setView('preferences');
-    }catch(error){if(current())setParseError(error instanceof Error?error.message:'CV processing was not confirmed.');throw error;}
+    }catch(error){if(current())setParseError(error instanceof Error?error.message:"We couldn't read your CV.");throw error;}
     finally{operation.signal.removeEventListener('abort',cancelled);if(current())setIsParsingCv(false);if(parseOwner.current===operation)parseOwner.current=null;}
   };
 
@@ -2815,10 +2853,10 @@ export default function App() {
 
       const request = await refreshRequest(user,profile,()=>generation===accountGeneration.current&&!!operation?.current());
       const response = await fetch("/api/fetch-live-jobs", request);
-      if(response.status===401)throw Error("Your session could not be verified. Sign in again to refresh results.");
-      if(response.status===403)throw Error("This profile belongs to another account. Reload your own profile.");
-      if(response.status===429)throw Error("The daily refresh limit has been reached. Your saved results have not changed. Try again after midnight UTC.");
-      if(response.status===503)throw Error("Live refresh is unavailable. Your saved results have not changed. Please try again later.");
+      if(response.status===401)throw Error("Please sign in again, then search.");
+      if(response.status===403)throw Error("You switched accounts. Reload the page.");
+      if(response.status===429)throw Error("You've used all searches for today. Your saved jobs have not changed. Try again tomorrow.");
+      if(response.status===503)throw Error("The search is not available right now. Your saved jobs have not changed. Please try again later.");
 
       const { matches: realJobsAndMatches, warning } = await readJobRefresh(response,{userId:user.uid});
 
@@ -2889,7 +2927,7 @@ export default function App() {
   if (isLoading || authLoading) return (
     <div className="min-h-screen flex items-center justify-center bg-gray-50">
       <div className="text-center">
-        <Loader2 className="animate-spin text-gray-900 mx-auto mb-4" size={40} />
+        <Loader2 className="animate-spin text-indigo-600 mx-auto mb-4" size={40} />
         <p className="text-gray-600 font-medium">Loading DACH Matcher...</p>
       </div>
     </div>
@@ -2910,7 +2948,7 @@ export default function App() {
   } : undefined;
 
   return (
-    <div className="min-h-dvh flex flex-col bg-white font-sans selection:bg-sign selection:text-gray-900">
+    <div className="min-h-dvh flex flex-col bg-gray-50 font-sans selection:bg-indigo-100 selection:text-indigo-900">
       <Header
         user={user}
         isAdmin={isAdminUser}
@@ -2930,7 +2968,7 @@ export default function App() {
         {restoreError && (
           <div role="alert" className="max-w-2xl mx-auto my-8 p-6 rounded-2xl border border-amber-300 bg-amber-50 text-amber-950">
             <p>{restoreError}</p>
-            <button onClick={() => window.location.reload()} className="mt-4 px-6 py-3 rounded-xl bg-gray-900 text-white font-bold">Reload saved results</button>
+            <button onClick={() => window.location.reload()} className="mt-4 px-6 py-3 rounded-xl bg-indigo-700 text-white font-bold">Reload</button>
           </div>
         )}
         {searchError && user && (
@@ -2963,9 +3001,9 @@ export default function App() {
           {view === "input" && (
             <motion.div 
               key={`input:${user?.uid||"signed-out"}`} 
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
               className="py-5 sm:py-10 px-4 sm:px-6"
             >
               <CVInput parseBlocked={profileRecovery} onParse={handleParseCV} onTextChange={handleCVTextChange} />
@@ -2975,20 +3013,20 @@ export default function App() {
           {view === "preferences" && profile && (
             <motion.div 
               key="preferences" 
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
+              initial={{ opacity: 0, x: 20 }}
+              animate={{ opacity: 1, x: 0 }}
               className="py-5 sm:py-10 px-4 sm:px-6"
             >
               {isFetchingJobs ? (
                 <div role="status" className="max-w-3xl mx-auto">
-                  <h1 className="text-3xl font-bold text-gray-900 leading-tight">Searching for your jobs...</h1>
+                  <h1 className="text-2xl font-bold text-gray-900 tracking-tight">Searching for your jobs...</h1>
                   <p className="mt-1 text-gray-600">We are reading company career pages and comparing each job with your CV. This can take a minute.</p>
                   <div aria-hidden="true" className="mt-6 space-y-4">
                     {[0, 1, 2].map(i => (
-                      <div key={i} className="py-5 border-t border-gray-300 animate-pulse">
+                      <div key={i} className="p-5 bg-white border border-gray-200/70 rounded-3xl animate-pulse">
                         <div className="flex justify-between gap-4">
                           <div className="flex-1 space-y-3"><div className="h-4 w-1/3 rounded-lg bg-gray-200" /><div className="h-6 w-2/3 rounded-lg bg-gray-200" /></div>
-                          <div className="w-16 h-14 rounded-2xl bg-sign-soft" />
+                          <div className="w-16 h-14 rounded-2xl bg-indigo-100" />
                         </div>
                         <div className="mt-5 h-4 w-full rounded-lg bg-gray-100" />
                       </div>
@@ -3028,14 +3066,14 @@ export default function App() {
         </AnimatePresence>
       </main>
 
-      <footer className={`mt-12 border-t border-gray-300 bg-white ${navigation ? 'max-md:pb-16' : ''}`}>
+      <footer className={`mt-8 border-t border-gray-200/70 bg-white ${navigation ? 'max-md:pb-16' : ''}`}>
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-5 flex flex-col sm:flex-row items-center justify-between gap-1 text-sm text-gray-600">
           <p>© 2026 DACH Matcher</p>
           <div className="flex flex-wrap items-center justify-center gap-x-1">
-            <button type="button" onClick={() => setShowPrivacy(true)} className="min-h-11 px-3 hover:text-gray-900 hover:underline">GDPR & Privacy</button>
-            <button type="button" onClick={() => setLegalPage("terms")} className="min-h-11 px-3 hover:text-gray-900">Terms</button>
-            {hasImprint && <button type="button" onClick={() => setLegalPage("imprint")} className="min-h-11 px-3 hover:text-gray-900">Imprint</button>}
-            {user && <button type="button" onClick={() => setShowBetaFeedback(true)} className="min-h-11 px-3 hover:text-gray-900">Feedback</button>}
+            <button type="button" onClick={() => setShowPrivacy(true)} className="min-h-11 px-3 hover:text-indigo-700">GDPR & Privacy</button>
+            <button type="button" onClick={() => setLegalPage("terms")} className="min-h-11 px-3 hover:text-indigo-700">Terms</button>
+            {hasImprint && <button type="button" onClick={() => setLegalPage("imprint")} className="min-h-11 px-3 hover:text-indigo-700">Imprint</button>}
+            {user && <button type="button" onClick={() => setShowBetaFeedback(true)} className="min-h-11 px-3 hover:text-indigo-700">Feedback</button>}
           </div>
         </div>
       </footer>
@@ -3045,7 +3083,7 @@ export default function App() {
         {skippedJob && (
           <div className="pointer-events-auto max-w-md flex items-center gap-2 pl-5 pr-2 py-1.5 rounded-2xl bg-gray-900 text-white text-sm shadow-xl">
             <span className="py-2 line-clamp-2">{skippedJob.text}</span>
-            {skippedJob.undo && <button type="button" onClick={() => void skippedJob.undo!()} className="shrink-0 min-h-11 px-4 rounded-xl font-semibold text-gray-200 hover:bg-white/10">Undo</button>}
+            {skippedJob.undo && <button type="button" onClick={() => void skippedJob.undo!()} className="shrink-0 min-h-11 px-4 rounded-xl font-semibold text-indigo-200 hover:bg-white/10">Undo</button>}
           </div>
         )}
       </div>

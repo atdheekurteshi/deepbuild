@@ -30,10 +30,10 @@ export function validSavedMatch(v:unknown,userId?:string):v is JobMatch {
  return true;
 }
 export function validateRankedResults(value:unknown,userId?:string,maxRecords=500):RankedListing[] {
- if(![500,2000].includes(maxRecords) || !Array.isArray(value) || value.length>maxRecords)throw new Error('Job results could not be verified. Please try again.');
+ if(![500,2000].includes(maxRecords) || !Array.isArray(value) || value.length>maxRecords)throw new Error("We couldn't read the search results. Please try again.");
  const ids=new Set<string>();
  for(const item of value) {
-  if(!validListing(item) || !validSavedMatch((item as any).matchData,userId) || (item as any).matchData.jobId!==item.id || ids.has(item.id))throw new Error('Job results could not be verified. Please try again.');
+  if(!validListing(item) || !validSavedMatch((item as any).matchData,userId) || (item as any).matchData.jobId!==item.id || ids.has(item.id))throw new Error("We couldn't read the search results. Please try again.");
   ids.add(item.id);
  }
  return [...value].sort((a,b)=>b.matchData.score-a.matchData.score || a.id.localeCompare(b.id));

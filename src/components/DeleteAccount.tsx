@@ -25,7 +25,7 @@ export function DeleteAccount({ isGuest, onDelete }: { isGuest: boolean; onDelet
 /** Guests can't sign back in, so leaving deletes their data. */
 export function LeaveGuestDialog({ onLeave, onCancel }: { onLeave: () => Promise<void>; onCancel: () => void }) {
   return (
-    <div className="fixed inset-0 bg-black/40 z-[80] flex items-end sm:items-center justify-center sm:p-6">
+    <div className="fixed inset-0 bg-black/40 backdrop-blur-sm z-[80] flex items-end sm:items-center justify-center sm:p-6">
       <div role="alertdialog" aria-modal="true" aria-labelledby="leave-guest-title" aria-describedby="leave-guest-text"
         className="bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl w-full max-w-md p-5 sm:p-8 space-y-4">
         <DialogFocus />

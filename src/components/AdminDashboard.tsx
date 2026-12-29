@@ -55,7 +55,7 @@ export default function AdminDashboard() {
       <div className="flex flex-wrap gap-2">
         {TABS.map(([id, label]) => (
           <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)}
-            className={`${button} ${tab === id ? "bg-gray-900 text-white" : "bg-white text-gray-700 border border-gray-200 hover:bg-gray-50"}`}>
+            className={`${button} ${tab === id ? "bg-indigo-600 text-white" : "bg-white text-gray-700 border border-gray-200 hover:bg-gray-50"}`}>
             {label}{data && ` (${{ feedback: data.answers, reports: data.reports, sources: data.sources, users: data.users }[id].length})`}
           </button>
         ))}
@@ -172,7 +172,7 @@ function Sources({ sources, onChanged }: { sources: CompanySource[]; onChanged: 
         {error && <p role="alert" className="text-red-700">{error}</p>}
         <div className="flex gap-3">
           <button type="button" onClick={() => setEditing(null)} className={`${button} bg-gray-100 text-gray-800`}>Cancel</button>
-          <button type="submit" disabled={busy} className={`${button} bg-gray-900 text-white disabled:opacity-60`}>{busy ? "Saving..." : "Save source"}</button>
+          <button type="submit" disabled={busy} className={`${button} bg-indigo-600 text-white disabled:opacity-60`}>{busy ? "Saving..." : "Save source"}</button>
         </div>
       </form>
     );
@@ -182,7 +182,7 @@ function Sources({ sources, onChanged }: { sources: CompanySource[]; onChanged: 
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-gray-600">{sources.length ? "Each scan checks up to 10 of the enabled sources." : "The 12 default sources are added by the first job scan. Run one before you add your own."}</p>
-        <button type="button" onClick={() => setEditing(NEW_SOURCE)} className={`${button} bg-gray-900 text-white`}>Add source</button>
+        <button type="button" onClick={() => setEditing(NEW_SOURCE)} className={`${button} bg-indigo-600 text-white`}>Add source</button>
       </div>
       {error && <p role="alert" className="text-red-700">{error}</p>}
       <ul className="space-y-3">

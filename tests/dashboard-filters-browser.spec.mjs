@@ -10,8 +10,8 @@ for(const viewport of [{width:1280,height:900},{width:390,height:844}]){
   test('saved filter survives search return without hiding tracked applications',async({page})=>{
    await page.setContent('<div id="root"></div>');
    await page.addScriptTag({content:script});
-   const saved=page.getByRole('button',{name:'Show Saved Only',exact:true});
-   const applied=page.getByRole('button',{name:'Show Applied Only',exact:true});
+   const saved=page.getByRole('button',{name:'Saved only',exact:true});
+   const applied=page.getByRole('button',{name:'Applied only',exact:true});
    const titles=page.getByRole('article');
    await saved.press('Enter');
    await expect(saved).toHaveAttribute('aria-pressed','true');
@@ -24,7 +24,7 @@ for(const viewport of [{width:1280,height:900},{width:390,height:844}]){
    await page.getByRole('button',{name:'Jobs',exact:true}).click();
    await expect(applied).toHaveCount(0);
    await expect(titles).toHaveText(['Saved fixture role']);
-   await page.getByRole('button',{name:'Clear All Filters',exact:true}).click();
+   await page.getByRole('button',{name:'Clear filters',exact:true}).click();
    await expect(titles).toHaveText(['New fixture role','Saved fixture role']);
    await page.getByRole('button',{name:'Applications',exact:true}).click();
    await expect(applied).toHaveAttribute('aria-pressed','true');
@@ -36,15 +36,15 @@ for(const viewport of [{width:1280,height:900},{width:390,height:844}]){
    await page.addScriptTag({content:script});
    const button=name=>page.getByRole('button',{name,exact:true});
    const titles=page.getByRole('article');
-   await button('Recommended: Apply Now').press('Enter');
+   await button('Great fit only').press('Enter');
    await expect(titles).toHaveCount(0);
    await button('Applications').press('Enter');
    await expect(titles).toHaveText(['Applied fixture role','Interview fixture role']);
-   await button('Show Applied Only').click();
-   await button('Clear All Filters').click();
+   await button('Applied only').click();
+   await button('Clear filters').click();
    await expect(titles).toHaveText(['Applied fixture role','Interview fixture role']);
    await button('Jobs').click();
-   await expect(button('Recommended: Apply Now')).toHaveAttribute('aria-pressed','true');
+   await expect(button('Great fit only')).toHaveAttribute('aria-pressed','true');
    await expect(page.getByText('No matches fit these filters',{exact:true})).toBeVisible();
   });
  });
@@ -57,7 +57,7 @@ for(const viewport of [{width:1280,height:900},{width:390,height:844}]){
    await page.setContent('<div id="root"></div>');
    await page.addScriptTag({content:await buildDashboardFixture(followUpFixtureMatches)});
    await page.getByRole('button',{name:'Applications',exact:true}).press('Enter');
-   await page.getByRole('button',{name:'Show Applied Only',exact:true}).press('Enter');
+   await page.getByRole('button',{name:'Applied only',exact:true}).press('Enter');
    const titles=page.getByRole('article');
    await expect(titles).toHaveText(['Applied fixture role']);
    await expect(page.getByText('You have 2 applications waiting for a follow-up.',{exact:true})).toBeVisible();
@@ -67,7 +67,7 @@ for(const viewport of [{width:1280,height:900},{width:390,height:844}]){
    await expect(titles).toHaveText(['Follow-up without a date','Overdue interview role']);
    await page.getByRole('button',{name:'Back to all applications',exact:true}).press('Enter');
    await expect(titles).toHaveText(['Applied fixture role']);
-   await expect(page.getByRole('button',{name:'Show Applied Only',exact:true})).toHaveAttribute('aria-pressed','true');
+   await expect(page.getByRole('button',{name:'Applied only',exact:true})).toHaveAttribute('aria-pressed','true');
   });
 
   test('legacy timestamp reminders follow the stored calendar date',async({page})=>{

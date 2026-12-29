@@ -1,6 +1,6 @@
 import {savedProfile} from './profilePersistence';
 import type {UserProfile} from '../types';
-export const PRIVACY_SAVE_ERROR='Privacy preferences were not confirmed. Your draft is kept here. Close this panel and reload saved profile before retrying an uncertain save.';
+export const PRIVACY_SAVE_ERROR="We're not sure your privacy settings were saved. Close this window, load your saved profile and check them.";
 const keys=['cvProcessingConsent','emailAlertsConsent','supportAccessGranted','dataRetentionDays','gdprAcceptedAt'];
 function privacy(value:any){
  if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(k=>!keys.includes(k))||['cvProcessingConsent','emailAlertsConsent','supportAccessGranted'].some(k=>typeof value[k]!=='boolean')||![30,90,365,-1].includes(value.dataRetentionDays)||typeof value.gdprAcceptedAt!=='string'||!Number.isFinite(Date.parse(value.gdprAcceptedAt)))throw Error(PRIVACY_SAVE_ERROR);
