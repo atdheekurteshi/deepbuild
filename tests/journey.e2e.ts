@@ -34,7 +34,7 @@ async function reachDashboard(page: Page, start = signIn) {
   await page.getByRole("button", { name: "Read my CV" }).click();
   await page.getByRole("button", { name: "Save Preferences" }).click();
   await page.getByRole("button", { name: "Find My Jobs" }).click();
-  await expect(page.getByRole("heading", { name: "Career Dashboard" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Your matches" })).toBeVisible();
   return uid;
 }
 
@@ -49,10 +49,8 @@ async function expectAccessible(page: Page, selector = "body") {
 
 const card = (page: Page, title: string) => page.getByRole("heading", { name: title, exact: true });
 
-/** Phones have these two lists in the bottom menu, larger screens have tabs. */
 async function openApplications(page: Page) {
-  const inMenu = page.getByRole("navigation").getByRole("button", { name: "Applications" });
-  await (isPhone(page) ? inMenu : page.getByRole("button", { name: "Application Tracker" })).click();
+  await page.getByRole("navigation").getByRole("button", { name: "Applications" }).click();
 }
 
 const isPhone = (page: Page) => page.viewportSize()!.width < 768;
@@ -82,10 +80,12 @@ test("an application stays tracked after a reload and a new scan", async ({ page
   await openApplications(page);
   await expect(page.getByText("1 active application")).toBeVisible();
 
+  await page.getByRole("navigation").getByRole("button", { name: "Jobs" }).click();
   const scan = page.waitForResponse("**/api/fetch-live-jobs");
   await page.getByRole("button", { name: "Refresh Matches" }).click();
   expect((await scan).ok()).toBe(true);
   await expect(page.getByRole("button", { name: "Refresh Matches" })).toBeEnabled();
+  await openApplications(page);
   await expect(page.getByText("1 active application")).toBeVisible();
   await page.getByRole("button", { name: "Update Tracker" }).click();
   await expect(page.getByPlaceholder(/Add internal notes/)).toHaveValue("Sent through their website");
@@ -301,7 +301,7 @@ test("nothing runs off a small screen, and buttons are big enough to tap", async
   await check();
   await reachDashboard(page);
   await expect(card(page, "Software Engineer 1")).toBeVisible();
-  await page.getByRole("button", { name: "AI tools for this job" }).first().click();
+  await page.getByRole("button", { name: "Help with this application" }).first().click();
   await page.getByRole("button", { name: "Filters" }).click();
   await check();
   await page.getByRole("button", { name: "Mark Applied" }).first().click();

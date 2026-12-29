@@ -32,7 +32,7 @@ export function ReportJob({ userId, jobId, title, onClose }: { userId: string; j
   };
 
   return (
-    <div className="fixed inset-0 bg-black/40 backdrop-blur-sm z-[70] flex items-end sm:items-center justify-center sm:p-6">
+    <div className="fixed inset-0 bg-black/40 z-[70] flex items-end sm:items-center justify-center sm:p-6">
       <div role="dialog" aria-modal="true" aria-labelledby="report-title"
         className="bg-white rounded-t-3xl sm:rounded-3xl w-full max-w-md max-h-[92dvh] overflow-y-auto shadow-2xl p-5 sm:p-8">
         <DialogFocus />
@@ -40,7 +40,7 @@ export function ReportJob({ userId, jobId, title, onClose }: { userId: string; j
         {state === "sent" ? (
           <>
             <p role="status" className="mt-2 text-gray-700">Your report was sent.</p>
-            <button type="button" autoFocus data-dialog-close onClick={onClose} className="mt-6 w-full min-h-12 bg-indigo-600 text-white rounded-2xl font-semibold">Close</button>
+            <button type="button" autoFocus data-dialog-close onClick={onClose} className="mt-6 w-full min-h-12 bg-gray-900 text-white rounded-2xl font-semibold">Close</button>
           </>
         ) : (
           <form onSubmit={submit} className="mt-1 space-y-5">
@@ -48,8 +48,8 @@ export function ReportJob({ userId, jobId, title, onClose }: { userId: string; j
             <fieldset className="space-y-2">
               <legend className="sr-only">Reason</legend>
               {REASONS.map(([value, label]) => (
-                <label key={value} className={`flex items-center gap-3 min-h-12 px-4 rounded-2xl border text-sm font-medium cursor-pointer ${category === value ? "border-indigo-600 bg-indigo-50 text-indigo-900" : "border-gray-200 text-gray-800 hover:bg-gray-50"}`}>
-                  <input type="radio" name="report-reason" checked={category === value} onChange={() => setCategory(value)} className="w-5 h-5 accent-indigo-600" />
+                <label key={value} className={`flex items-center gap-3 min-h-12 px-4 rounded-2xl border text-sm font-medium cursor-pointer ${category === value ? "border-gray-900 bg-sign-soft text-gray-900" : "border-gray-200 text-gray-800 hover:bg-gray-50"}`}>
+                  <input type="radio" name="report-reason" checked={category === value} onChange={() => setCategory(value)} className="w-5 h-5 accent-gray-900" />
                   {label}
                 </label>
               ))}
@@ -62,7 +62,7 @@ export function ReportJob({ userId, jobId, title, onClose }: { userId: string; j
             {state === "failed" && <p role="alert" className="text-sm text-red-700">Your report wasn't sent. Please try again.</p>}
             <div className="flex gap-3">
               <button type="button" data-dialog-close onClick={onClose} className="flex-1 min-h-12 rounded-2xl font-semibold text-gray-700 hover:bg-gray-100">Cancel</button>
-              <button type="submit" disabled={!category || state === "sending"} className="flex-1 min-h-12 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold disabled:opacity-50">
+              <button type="submit" disabled={!category || state === "sending"} className="flex-1 min-h-12 rounded-2xl bg-gray-900 hover:bg-gray-700 text-white font-semibold disabled:opacity-50">
                 {state === "sending" ? "Sending..." : "Send report"}
               </button>
             </div>
