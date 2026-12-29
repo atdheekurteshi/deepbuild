@@ -36,6 +36,18 @@ import { scoreJobMatch } from "./server/jobSources/matchingEngine";
 import { findBestJobs } from "./server/jobSources/bestJobs";
 import { createSharedJobLists } from "./server/jobSources/sharedJobLists";
 
+/** Added to every request for a draft, so that it reads like the candidate wrote it. */
+const WRITING_RULES = `
+
+HOW TO WRITE ALL TEXTS IN THE JSON:
+1. Write like a real person who knows their job: plain words, short sentences, concrete facts from the profile and the job.
+2. Do not invent facts, numbers, employers, projects or feelings. If a fact is missing, leave it out.
+3. Do not use stock phrases, such as "I am writing to express my interest", "passionate", "proven track record", "results-driven", "dynamic", "leverage", "seamless", "hiermit bewerbe ich mich", "mit großer Begeisterung", "hochmotiviert" or "perfekte Ergänzung".
+4. Do not praise the company in general terms. Name something specific from the job posting, or nothing.
+5. Do not use em dashes, exclamation marks, emoji, "not only X but also Y" or lists of three adjectives.
+6. Keep every JSON key as requested, and never leave a text empty. Write German texts in natural German, not translated English.
+`;
+
 dotenv.config();
 
 // Initialize Firebase Admin safely
@@ -268,7 +280,7 @@ async function startServer() {
           
           Return a JSON object exactly in this format:
           {
-            "summary": "Tailored professional summary",
+            "summary": "Summary for this job, 2-3 sentences",
             "reorderedSkills": ["Skill A", "Skill B"],
             "tailoredBullets": ["Bullet 1", "Bullet 2", "Bullet 3", "Bullet 4", "Bullet 5"],
             "missingKeywords": ["Keyword 1", "Keyword 2"],
@@ -312,12 +324,12 @@ async function startServer() {
           {
             "subjectLine": "Bewerbung als [Title] - [Candidate Name]",
             "salutation": "Sehr geehrte Damen und Herren / Dear Hiring Team,",
-            "openingHook": "High impact opening linking candidate experience to company goals",
-            "coreValueParagraph": "Detailed paragraph bridging 2-3 key achievements from candidate profile to job requirements",
-            "dachCultureFit": "Specific mention of DACH market alignment (e.g., German language level, local mobility, willingness to relocate)",
-            "closingAndCallToAction": "Professional closing stating availability and salary expectation range",
-            "fullLetterFormatted": "Complete copy-paste ready Anschreiben",
-            "pitch60s": "A 60-second verbal pitch candidate can use in networking calls"
+            "openingHook": "One or two sentences: which job, and the most relevant thing the candidate has done",
+            "coreValueParagraph": "A paragraph on 2-3 things from the profile that this job needs, with the facts",
+            "dachCultureFit": "One sentence on the candidate's languages or location, using only what the profile says",
+            "closingAndCallToAction": "A short closing with availability and salary expectation only if the profile gives them",
+            "fullLetterFormatted": "The complete letter, ready to send",
+            "pitch60s": "What the candidate can say about themselves in one minute on the phone, in spoken language"
           }
         `;
       } else if (type === "salary_benchmark") {
@@ -355,7 +367,7 @@ async function startServer() {
               {"day": "Days 4-7", "focus": "Hands-on application", "action": "Implement feature Y", "freeResource": "GitHub repo template"},
               {"day": "Days 8-14", "focus": "Portfolio integration", "action": "Add key bullet point to CV with new project", "freeResource": "DACH cert recommendation"}
             ],
-            "cvEnhancementTips": ["How to frame existing adjacent experience positively"]
+            "cvEnhancementTips": ["How to describe related experience truthfully"]
           }
         `;
       } else if (type === "cold_outreach") {
@@ -368,7 +380,7 @@ async function startServer() {
           RETURN JSON FORMAT:
           {
             "xingMessageGerman": "Formal German message using 'Sie' addressing HR or Hiring Manager",
-            "linkedInMessageEnglish": "Direct, engaging LinkedIn InMail or connection request note",
+            "linkedInMessageEnglish": "Short LinkedIn message in plain English",
             "followUpMessage": "Polite follow-up message if no response after 5 days",
             "keyHooksUsed": ["Hook 1", "Hook 2"]
           }
@@ -397,12 +409,12 @@ async function startServer() {
 
       const response = await getAi().models.generateContent({
         model: "gemini-3.5-flash",
-        contents: prompt,
+        contents: prompt + WRITING_RULES,
         config:{maxOutputTokens:4096}
       });
       return res.json(parseArtifactText(type,response.text));
     } catch {
-      res.status(502).json({error:'The optional tool could not return a complete result. Please try again.'});
+      res.status(502).json({error:"We couldn't write this. Please try again."});
     }
   });
 

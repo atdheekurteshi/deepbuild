@@ -88,7 +88,7 @@ export function requireRefreshBudget(deps:{limits:()=>RefreshLimits|null;reserve
   const uid=req.body?.userId;
   if(typeof uid!=='string' || !uid)return res.status(401).json({error:'Sign in before refreshing job results.'});
   try{
-   if(!await deps.reserve(uid,limits))return res.status(429).json({error:'The daily refresh limit has been reached. Your saved results have not changed. Try again after midnight UTC.'});
+   if(!await deps.reserve(uid,limits))return res.status(429).json({error:"You've used all searches for today. Your saved jobs have not changed. Try again tomorrow."});
   }catch{return res.status(503).json({error:'Refresh usage could not be checked. Your saved results have not changed. Please try again later.'});}
   // Reservations count failures/cache hits too; no refund/retry can bypass the cap.
   next();

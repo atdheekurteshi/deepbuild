@@ -1,6 +1,6 @@
 import {parsedCv} from './cvIntake';
 import type {UserProfile} from '../types';
-export const PROFILE_RECOVERY='Your profile save could not be verified. Your draft is kept. Reload saved profile before processing or saving again.';
+export const PROFILE_RECOVERY="We're not sure your profile was saved. Your changes are still here. Load the saved profile before you save again.";
 export function savedProfile(userId:string,value:any):UserProfile {
  if(!value||value.userId!==userId)throw Error('Saved profile belongs to another account or is unreadable.');
  const parsed=parsedCv(value),p=value.privacySettings;
@@ -31,7 +31,7 @@ export function createProfilePersistence(){
   },
   async recover(uid:string,read:Reader,current:()=>boolean){
    const record=entry(uid);if(record.pending)throw Error('A profile write is still settling. Wait for it to settle before reloading saved profile.');if(record.reading)throw Error('Saved profile is already loading.');
-   const check=()=>{if(!current())throw Error('Account changed. Reload your own saved profile.');};check();record.reading=true;
+   const check=()=>{if(!current())throw Error('You switched accounts. Reload the page.');};check();record.reading=true;
    try{const raw=await read();check();const actual=raw===null?null:savedProfile(uid,raw);check();record.recover=false;return actual;}
    finally{record.reading=false;}
   },

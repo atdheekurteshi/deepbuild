@@ -28,8 +28,8 @@ test('draft snapshots and latest transaction reads preserve a concurrent refresh
  let current=match('job',10);const draft={notes:'Original intent'};let resume;const task=commitApplicationEdit({...args(fixture()),details:draft,transact:make=>new Promise(r=>resume=()=>{current={...current,score:99};const patch=make(current);current={...current,...patch};r(patch);})});draft.notes='Changed after submit';resume();await task;assert.equal(current.score,99);assert.equal(current.notes,'Original intent');
 });
 test('account switch blocks prewrite work and suppresses stale completion after an in-flight write',async()=>{
- const db=fixture();await assert.rejects(commitApplicationEdit({...args(db),isCurrent:()=>false}),/Account changed/);assert.equal(db.writes,0);
- let active=true;await assert.rejects(commitApplicationEdit({...args(db),isCurrent:()=>active,transact:async make=>{const patch=await db.transact(make);active=false;return patch;}}),/Account changed/);assert.equal(db.current.notes,'Updated');assert.equal(db.current.userId,'owner');
+ const db=fixture();await assert.rejects(commitApplicationEdit({...args(db),isCurrent:()=>false}),/switched accounts/);assert.equal(db.writes,0);
+ let active=true;await assert.rejects(commitApplicationEdit({...args(db),isCurrent:()=>active,transact:async make=>{const patch=await db.transact(make);active=false;return patch;}}),/switched accounts/);assert.equal(db.current.notes,'Updated');assert.equal(db.current.userId,'owner');
 });
 test('production wiring uses transaction update, one applied patch and awaited dialog confirmation',()=>{
  const source=readFileSync(new URL('../src/App.tsx',import.meta.url),'utf8');const section=source.slice(source.indexOf('const saveApplicationEdit'),source.indexOf('const handleParseCV'));assert.match(section,/tx.update\(ref,patch\)/);assert.doesNotMatch(section,/setDoc/);assert.match(source,/onUpdateDetails\(job.id,\{\.\.\.data,status:'applied'\},baseline\)/);assert.match(source,/save.run\(\(\)=>onSave\(\{\.\.\.data\},baseline.current\),onClose\)/);
@@ -52,7 +52,7 @@ test('editing notes preserves untouched legacy dates without sending them in the
  const after = applicationBaseline(db.current);
  await assert.rejects(commitApplicationEdit({
   ...args(db),baseline:after,details:{followUpDate:'2026-02-30'},
- }), /valid application, interview or follow-up date/);
+ }), /One of them is not valid/);
  assert.equal(db.writes, 1);
  await commitApplicationEdit({...args(db),baseline:after,details:{followUpDate:''}});
  assert.equal(db.current.followUpDate, '');

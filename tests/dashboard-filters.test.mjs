@@ -25,7 +25,7 @@ function renderDashboard(matches=fixtureMatches, asOf){
  }
  function button(label){return nodes(tree).find(node=>node.type==='button'&&text(node).trim()===label)?.props;}
  render();
- return {button,click(label){const control=button(label);assert.ok(control,label);control.onClick();render();},
+ return {button,open(next){tab=next;render();},click(label){const control=button(label);assert.ok(control,label);control.onClick();render();},
          jobs(){return nodes(tree).filter(n=>n.type===FixtureCard).map(n=>n.props.job.id);},
          message(){return text(tree);}};
 }
@@ -33,92 +33,94 @@ function renderDashboard(matches=fixtureMatches, asOf){
 test('saved and applied views remain local to their lists across tab switches',()=>{
  const h=renderDashboard();
  assert.deepEqual(h.jobs(),['new','saved']);
- h.click('Show Saved Only');
+ h.click('Saved only');
  assert.deepEqual(h.jobs(),['saved']);
- h.click('Application Tracker');
+ h.open('tracker');
  assert.deepEqual(h.jobs(),['applied','interview'],'search filters must not hide applications');
- assert.equal(h.button('Show Saved Only'),undefined);
- h.click('Show Applied Only');
+ assert.equal(h.button('Saved only'),undefined);
+ h.click('Applied only');
  assert.deepEqual(h.jobs(),['applied']);
- h.click('Matching Search');
+ h.open('search');
  assert.deepEqual(h.jobs(),['saved'],'the saved filter should still apply on return');
- assert.equal(h.button('Show Applied Only'),undefined);
- h.click('Clear All Filters');
+ assert.equal(h.button('Applied only'),undefined);
+ h.click('Clear filters');
  assert.deepEqual(h.jobs(),['new','saved']);
- h.click('Application Tracker');
+ h.open('tracker');
  assert.deepEqual(h.jobs(),['applied']);
 });
 
 test('filtered empty state distinguishes unavailable matches and shows active filter state',()=>{
  const h=renderDashboard(fixtureMatches.filter(job=>job.id==='new'));
- h.click('Show Saved Only');
+ h.click('Saved only');
  assert.deepEqual(h.jobs(),[]);
  assert.match(h.message(),/No matches fit these filters/);
- assert.equal(h.button('Show Saved Only')['aria-pressed'],true);
- h.click('Clear All Filters');
+ assert.equal(h.button('Saved only')['aria-pressed'],true);
+ h.click('Clear filters');
  assert.deepEqual(h.jobs(),['new']);
- assert.equal(h.button('Show Saved Only')['aria-pressed'],false);
- h.click('Application Tracker');
- assert.match(h.message(),/No applications tracked yet/);
+ assert.equal(h.button('Saved only')['aria-pressed'],false);
+ h.open('tracker');
+ assert.match(h.message(),/No applications yet/);
 });
 
 test('due follow-up counter and reminder share the actionable application list',()=>{
  const h=renderDashboard(followUpFixtureMatches);
- assert.match(h.message(),/Follow Ups2/);
  assert.match(h.message(),/You have 2 applications waiting for a follow-up/);
- h.click('Review Tracker');
+ h.click('Show follow-ups');
  assert.deepEqual(h.jobs(),['undated','due-interview']);
+ h.open('tracker');
+ assert.match(h.message(),/Follow-ups2/);
 });
 
 test('due follow-up review shows its jobs even under other filters and returns to the previous tracker filter',()=>{
  const h=renderDashboard(followUpFixtureMatches);
- h.click('Application Tracker');
- h.click('Show Applied Only');
+ h.open('tracker');
+ h.click('Applied only');
  assert.deepEqual(h.jobs(),['applied']);
- h.click('Review Tracker');
+ h.click('Show follow-ups');
  assert.deepEqual(h.jobs(),['undated','due-interview']);
- assert.equal(h.button('Show Applied Only'),undefined);
- h.click('Return to tracker filters');
+ assert.equal(h.button('Applied only'),undefined);
+ h.click('Back to all applications');
  assert.deepEqual(h.jobs(),['applied']);
- assert.equal(h.button('Show Applied Only')['aria-pressed'],true);
+ assert.equal(h.button('Applied only')['aria-pressed'],true);
 });
 
 test('matching filters cannot hide tracked applications, while each tab restores its own filters',()=>{
  const h=renderDashboard(fixtureMatches.map(job=>job.id==='saved'
   ? {...job,matchData:{...job.matchData,recommendedAction:'apply now'}}
   : job));
- h.click('Recommended: Apply Now');
+ h.click('Great fit only');
  assert.deepEqual(h.jobs(),['saved']);
- h.click('Application Tracker');
+ h.open('tracker');
  assert.deepEqual(h.jobs(),['applied','interview']);
- h.click('Show Applied Only');
+ h.click('Applied only');
  assert.deepEqual(h.jobs(),['applied']);
- h.click('Matching Search');
+ h.open('search');
  assert.deepEqual(h.jobs(),['saved']);
 });
 
 test('clearing tracker filters leaves the matching filters in place',()=>{
  const h=renderDashboard();
- h.click('Show Saved Only');
- h.click('Application Tracker');
- h.click('Show Applied Only');
- h.click('Clear All Filters');
+ h.click('Saved only');
+ h.open('tracker');
+ h.click('Applied only');
+ h.click('Clear filters');
  assert.deepEqual(h.jobs(),['applied','interview']);
- h.click('Matching Search');
+ h.open('search');
  assert.deepEqual(h.jobs(),['saved']);
- assert.equal(h.button('Show Saved Only')['aria-pressed'],true);
+ assert.equal(h.button('Saved only')['aria-pressed'],true);
 });
 
 test('follow-up counter and review use the saved calendar day for legacy timestamps',()=>{
  const h=renderDashboard(calendarFollowUpMatches,new Date(2026,10,28,12).getTime());
  assert.match(h.message(),/You have 2 applications waiting for a follow-up/);
- h.click('Review Tracker');
+ h.click('Show follow-ups');
  assert.deepEqual(h.jobs(),['late-today','date-only']);
  assert.match(h.message(),/2 due for follow-up/);
 });
 
 test('an invalid stored calendar day cannot create a due reminder',()=>{
  const h=renderDashboard(calendarFollowUpMatches.filter(job=>job.id==='invalid-day'),new Date(2026,10,28,12).getTime());
- assert.match(h.message(),/Follow Ups0/);
- assert.equal(h.button('Review Tracker'),undefined);
+ assert.equal(h.button('Show follow-ups'),undefined);
+ h.open('tracker');
+ assert.match(h.message(),/Follow-ups0/);
 });

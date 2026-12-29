@@ -10,10 +10,10 @@ export function sourceHealthWarning(header: string | null): string | null {
     if (![attempted, successful, failed, skipped].every(n => Number.isSafeInteger(n) && n >= 0) ||
         attempted === 0 || successful + failed !== attempted) return null;
     if (status === 'unavailable' && failed === attempted) {
-      return 'Connected job boards could not be checked. Jobs from other sources may still appear. Please try again later.';
+      return "We couldn't reach the job boards. You may still see jobs from other places. Please try again later.";
     }
     if (status === 'partial' && (failed > 0 || skipped > 0)) {
-      return 'Some job boards or listings could not be checked. Your results may be incomplete.';
+      return "We couldn't reach some job boards, so some jobs may be missing.";
     }
   } catch { /* Older or malformed response headers must not disrupt results. */ }
   return null;

@@ -1,8 +1,8 @@
 import {savedProfile} from './profilePersistence';
 import {preferencePatch} from './preferenceEdits';
 import type {UserProfile} from '../types';
-export const ACCOUNT_RESTORE_ERROR='Your saved profile and results could not be verified. They have not been changed. Reload saved results to try again.';
-export const LEGACY_PROFILE_ERROR='Your saved profile uses an older or incomplete format and needs review. It has not been changed. Reload saved results to retry; no new CV processing has started.';
+export const ACCOUNT_RESTORE_ERROR="We couldn't load your profile and jobs. Nothing was changed. Reload to try again.";
+export const LEGACY_PROFILE_ERROR="Your saved profile is in an older or incomplete format, so we can't open it. Nothing was changed. Reload to try again.";
 export class LegacyProfileError extends Error{constructor(){super(LEGACY_PROFILE_ERROR);}}
 export function requireServerSnapshot(snapshot:any){if(snapshot?.metadata?.fromCache!==false||snapshot?.metadata?.hasPendingWrites!==false)throw Error(ACCOUNT_RESTORE_ERROR);}
 export function restoredProfile(uid:string,value:any):UserProfile{
@@ -19,7 +19,7 @@ export function restoredProfile(uid:string,value:any):UserProfile{
  return checked;
 }
 export async function loadAccountSnapshot<T>(uid:string,readProfile:()=>Promise<any>,readResults:(profile:UserProfile)=>Promise<T>,current:()=>boolean):Promise<{kind:'missing'}|{kind:'ready';profile:UserProfile;results:T}>{
- const check=()=>{if(!current())throw Error('Account changed. Reload your own saved results.');};
+ const check=()=>{if(!current())throw Error('You switched accounts. Reload the page.');};
  check();const snapshot=await readProfile();check();requireServerSnapshot(snapshot);
  if(typeof snapshot.exists!=='function'||typeof snapshot.data!=='function')throw Error(ACCOUNT_RESTORE_ERROR);
  if(!snapshot.exists())return{kind:'missing'};

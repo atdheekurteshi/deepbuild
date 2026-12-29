@@ -5,7 +5,7 @@ import { scoreJobMatch } from '../.test-build/matchingEngine.mjs';
 const profile = { userId: 'fixture', languages: ['English'], skills: [], seniority: 'mid', employmentType: 'full-time' };
 const job = description => ({ id: 'fixture-job', title: 'Software Developer', company: 'Example',
   location: 'Vienna', country: 'Austria', employmentType: 'full-time', description, salaryText: '', status: 'active' });
-const rejectedForGerman = match => match.risks.includes('Required language (German) missing in candidate profile');
+const rejectedForGerman = match => match.risks.includes('It asks for German');
 
 test('ordinary English words no longer imply a German requirement', () => {
   for (const text of ['We build software together.', 'Commit changes and review code.', 'This is a developer role.']) {
@@ -30,8 +30,8 @@ test('C++ and C# keywords do not crash matching and still enforce title skills',
   for (const skill of ['C++', 'C#']) {
     const posting = { ...job('English speaking team.'), title: `${skill} Developer` };
     const missing = scoreJobMatch(profile, posting);
-    assert.equal(missing.risks.includes('Core required title skill missing'), true);
+    assert.equal(missing.risks.includes('A skill in the job title is not in your profile'), true);
     const matched = scoreJobMatch({ ...profile, skills: [skill] }, posting);
-    assert.equal(matched.risks.includes('Core required title skill missing'), false);
+    assert.equal(matched.risks.includes('A skill in the job title is not in your profile'), false);
   }
 });

@@ -1,4 +1,4 @@
-export const LOGIN_ERROR='Google sign-in was not completed. You remain signed out. Please try again.';
+export const LOGIN_ERROR="The Google sign-in didn't finish. Please try again.";
 export const GUEST_LOGIN_ERROR="We couldn't start a guest session. Please try again, or sign in with Google.";
 const validReceipt=(value:any)=>!!value&&typeof value.uid==='string'&&!!value.uid.trim()&&value.uid.length<=128&&typeof value.getIdToken==='function';
 export function verifiedLoginReceipt(value:any){return validReceipt(value)&&value.isAnonymous!==true;}

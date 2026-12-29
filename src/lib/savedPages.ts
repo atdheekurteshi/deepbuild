@@ -3,13 +3,13 @@ import {restoreSavedMatches} from './restoreSavedMatches';
 export const SAVED_HISTORY_MAX=2000;
 export const SAVED_HISTORY_PAGE=100;
 export const SAVED_HISTORY_DEADLINE=45000;
-export const SAVED_HISTORY_LIMIT_ERROR='Your saved history exceeds the supported 2,000 records. Nothing was changed or partially loaded. History review is required; starting a new search will not repair this.';
+export const SAVED_HISTORY_LIMIT_ERROR="You have more than 2,000 saved jobs, which is more than we can load. Nothing was changed. A new search won't fix this.";
 type PageRow={key:string;value:JobMatch};
 /** Ordered document-ID pages; read-only, bounded and published only after every join succeeds. */
 export async function loadSavedPages(uid:string,readPage:(after:string|null,size:number)=>Promise<PageRow[]>,readJobs:(ids:string[])=>Promise<JobPosting[]>,current:()=>boolean,options:{now?:()=>number;deadlineMs?:number}={}) {
  const now=options.now??Date.now,end=now()+(options.deadlineMs??SAVED_HISTORY_DEADLINE);
- const check=()=>{if(!current())throw Error('Account changed. Reload your own saved history.');if(now()>=end)throw Error('Saved history loading timed out. Reload saved results to try again.');};
- const read=async<T>(fn:()=>Promise<T>):Promise<T>=>{check();let timer:ReturnType<typeof setTimeout>|undefined;try{const value=await Promise.race([fn(),new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(Error('Saved history loading timed out. Reload saved results to try again.')),Math.max(1,end-now()));})]);check();return value;}finally{if(timer!==undefined)clearTimeout(timer);}};
+ const check=()=>{if(!current())throw Error('You switched accounts. Reload the page.');if(now()>=end)throw Error('Loading your saved jobs took too long. Reload to try again.');};
+ const read=async<T>(fn:()=>Promise<T>):Promise<T>=>{check();let timer:ReturnType<typeof setTimeout>|undefined;try{const value=await Promise.race([fn(),new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(Error('Loading your saved jobs took too long. Reload to try again.')),Math.max(1,end-now()));})]);check();return value;}finally{if(timer!==undefined)clearTimeout(timer);}};
  const rows:JobMatch[]=[],seen=new Set<string>();let after:string|null=null;
  while(true){
   const size=Math.min(SAVED_HISTORY_PAGE,SAVED_HISTORY_MAX+1-rows.length);

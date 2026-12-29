@@ -30,11 +30,11 @@ async function signInAsGuest(page: Page) {
 async function reachDashboard(page: Page, start = signIn) {
   const uid = await start(page);
   await page.getByPlaceholder("Paste CV text here...").fill("Alex Example. Senior engineer. Skills: TypeScript, React.");
-  await page.getByLabel(/I agree that my CV will be processed/).check();
+  await page.getByLabel(/I agree that DACH Matcher reads my CV/).check();
   await page.getByRole("button", { name: "Read my CV" }).click();
   await page.getByRole("button", { name: "Save Preferences" }).click();
   await page.getByRole("button", { name: "Find My Jobs" }).click();
-  await expect(page.getByRole("heading", { name: "Career Dashboard" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Your matches" })).toBeVisible();
   return uid;
 }
 
@@ -49,10 +49,8 @@ async function expectAccessible(page: Page, selector = "body") {
 
 const card = (page: Page, title: string) => page.getByRole("heading", { name: title, exact: true });
 
-/** Phones have these two lists in the bottom menu, larger screens have tabs. */
 async function openApplications(page: Page) {
-  const inMenu = page.getByRole("navigation").getByRole("button", { name: "Applications" });
-  await (isPhone(page) ? inMenu : page.getByRole("button", { name: "Application Tracker" })).click();
+  await page.getByRole("navigation").getByRole("button", { name: "Applications" }).click();
 }
 
 const isPhone = (page: Page) => page.viewportSize()!.width < 768;
@@ -71,8 +69,8 @@ test("a new user gets real matches, and they survive a reload", async ({ page })
 
 test("an application stays tracked after a reload and a new scan", async ({ page }) => {
   await reachDashboard(page);
-  await page.getByRole("button", { name: "Mark Applied" }).first().click();
-  await page.getByPlaceholder(/Applied via corporate site/).fill("Sent through their website");
+  await page.getByRole("button", { name: "I applied" }).first().click();
+  await page.getByPlaceholder(/Applied on their website/).fill("Sent through their website");
   await page.getByRole("button", { name: "Confirm Application" }).click();
 
   await openApplications(page);
@@ -82,13 +80,15 @@ test("an application stays tracked after a reload and a new scan", async ({ page
   await openApplications(page);
   await expect(page.getByText("1 active application")).toBeVisible();
 
+  await page.getByRole("navigation").getByRole("button", { name: "Jobs" }).click();
   const scan = page.waitForResponse("**/api/fetch-live-jobs");
-  await page.getByRole("button", { name: "Refresh Matches" }).click();
+  await page.getByRole("button", { name: "Search again" }).click();
   expect((await scan).ok()).toBe(true);
-  await expect(page.getByRole("button", { name: "Refresh Matches" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Search again" })).toBeEnabled();
+  await openApplications(page);
   await expect(page.getByText("1 active application")).toBeVisible();
-  await page.getByRole("button", { name: "Update Tracker" }).click();
-  await expect(page.getByPlaceholder(/Add internal notes/)).toHaveValue("Sent through their website");
+  await page.getByRole("button", { name: "Edit details" }).click();
+  await expect(page.getByPlaceholder(/Add notes for yourself/)).toHaveValue("Sent through their website");
 });
 
 test("a job added by link is scored, saved and kept", async ({ page }) => {
@@ -98,9 +98,9 @@ test("a job added by link is scored, saved and kept", async ({ page }) => {
   await expect(card(page, "Senior React Engineer")).toBeVisible();
 
   const scan = page.waitForResponse("**/api/fetch-live-jobs");
-  await page.getByRole("button", { name: "Refresh Matches" }).click();
+  await page.getByRole("button", { name: "Search again" }).click();
   await scan;
-  await expect(page.getByRole("button", { name: "Refresh Matches" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Search again" })).toBeEnabled();
   await expect(card(page, "Senior React Engineer")).toBeVisible();
 
   await page.reload();
@@ -275,8 +275,8 @@ test("the menu leads back to the jobs, and lists accept commas while typing", as
 test("a failed search explains itself and keeps the saved jobs", async ({ page }) => {
   await reachDashboard(page);
   await page.route("**/api/fetch-live-jobs", route => route.fulfill({ status: 503, json: {} }));
-  await page.getByRole("button", { name: "Refresh Matches" }).click();
-  await expect(page.getByRole("alert")).toContainText("Your saved results have not changed");
+  await page.getByRole("button", { name: "Search again" }).click();
+  await expect(page.getByRole("alert")).toContainText("Your saved jobs have not changed");
   await expect(card(page, "Software Engineer 1")).toBeVisible();
   await page.getByRole("button", { name: "Dismiss" }).click();
   await expect(page.getByRole("alert")).toHaveCount(0);
@@ -301,15 +301,15 @@ test("nothing runs off a small screen, and buttons are big enough to tap", async
   await check();
   await reachDashboard(page);
   await expect(card(page, "Software Engineer 1")).toBeVisible();
-  await page.getByRole("button", { name: "AI tools for this job" }).first().click();
+  await page.getByRole("button", { name: "Help with this application" }).first().click();
   await page.getByRole("button", { name: "Filters" }).click();
   await check();
-  await page.getByRole("button", { name: "Mark Applied" }).first().click();
+  await page.getByRole("button", { name: "I applied" }).first().click();
   await expect(page.getByRole("dialog", { name: "Mark as Applied" })).toBeVisible();
   await check();
   await page.getByRole("button", { name: "Confirm Application" }).click();
   await openApplications(page);
-  await page.getByRole("button", { name: "Update Tracker" }).click();
+  await page.getByRole("button", { name: "Edit details" }).click();
   await check();
 });
 
@@ -327,7 +327,7 @@ test("every main screen is accessible", async ({ page }) => {
   await expectAccessible(page);
   await page.getByPlaceholder("Paste CV text here...").fill("Alex Example. Senior engineer. Skills: TypeScript, React.");
   await expectAccessible(page);
-  await page.getByLabel(/I agree that my CV will be processed/).check();
+  await page.getByLabel(/I agree that DACH Matcher reads my CV/).check();
   await page.getByRole("button", { name: "Read my CV" }).click();
   await expect(page.getByRole("button", { name: "Save Preferences" })).toBeVisible();
   await expectAccessible(page);

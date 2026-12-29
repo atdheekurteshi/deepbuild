@@ -19,7 +19,7 @@ test('first-time empty results stay empty without querying listings',async()=>{
 test('deleted listings produce an honest partial result and preserve saved records',async()=>{
   const saved=[match('a'),match('deleted')];
   const result=await restoreSavedMatches('owner',saved,async()=>[job('a')]);
-  assert.equal(result.matches.length,1);assert.match(result.warning,/not been changed/);assert.equal(saved.length,2);
+  assert.equal(result.matches.length,1);assert.match(result.warning,/Nothing was changed/);assert.equal(saved.length,2);
 });
 test('all missing listings never become invented jobs',async()=>{
   const result=await restoreSavedMatches('owner',[match('deleted')],async()=>[]);

@@ -32,7 +32,7 @@ for (const width of [1100,375]) {
       const reload=async()=>{await page.getByRole('button',{name:'Reload saved results'}).click();await page.waitForFunction(()=>!document.querySelector('button').disabled);};
       await reload();assert.equal(await page.getByText('Real saved role — saved',{exact:true}).count(),1);
       await page.reload();await reload();assert.equal(await page.getByText('Real saved role — saved',{exact:true}).count(),1);
-      mode='missing';await reload();assert.match(await page.getByRole('status').innerText(),/not been changed/);assert.equal(await page.locator('li').count(),0);
+      mode='missing';await reload();assert.match(await page.getByRole('status').innerText(),/Nothing was changed/);assert.equal(await page.locator('li').count(),0);
       mode='fail';await reload();await page.getByRole('alert').waitFor();
       mode='ok';await reload();assert.equal(await page.getByRole('alert').count(),0);assert.equal(await page.locator('li').count(),1);
       assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('fixture-matches')).length),1);

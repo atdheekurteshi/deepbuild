@@ -9,7 +9,7 @@ import {readJobRefresh} from '../.test-build/readJobRefresh.mjs';
 test('successful arrays preserve jobs and fixed partial-source warning',async()=>{
   const jobs=[ranked()];
   const result=await readJobRefresh(new Response(JSON.stringify(jobs),{headers:{'X-Job-Source-Summary':JSON.stringify({coverage:'greenhouse_lever_ashby',status:'partial',attempted:2,successful:1,failed:1,skipped:0})}}));
-  assert.deepEqual(result.matches,jobs);assert.match(result.warning,/incomplete/);
+  assert.deepEqual(result.matches,jobs);assert.match(result.warning,/may be missing/);
   assert.deepEqual(await readJobRefresh(new Response('[]')),{matches:[],warning:null});
 });
 test('invalid refreshes reject before callers can replace results',async()=>{

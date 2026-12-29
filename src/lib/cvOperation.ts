@@ -9,6 +9,6 @@ export function createCvOperationGuard(){
 }
 export async function readCvReceipt(path:string,init:RequestInit,operation:CvOperation,request:typeof fetch=fetch){
  operation.check();const response=await request(path,{...init,signal:operation.signal});operation.check();
- if(!response.ok)throw Error('CV processing was not confirmed. Your text is kept. Please retry explicitly.');
+ if(!response.ok)throw Error("We couldn't read your CV. Your text is still here. Please try again.");
  const data=await response.json();operation.check();return data;
 }

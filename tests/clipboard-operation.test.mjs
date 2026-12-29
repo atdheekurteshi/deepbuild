@@ -31,7 +31,7 @@ for (const outcome of ['resolve','reject']) {
   op.invalidate();
   await op.copy('New draft',async text=>{writes.push(text);},()=>true,state=>retry.push(state));
   assert.equal(retry.at(-1).kind,'error');
-  assert.match(retry.at(-1).message,/earlier clipboard request/i);
+  assert.match(retry.at(-1).message,/Still copying/i);
   assert.deepEqual(writes,['Old draft']);
   held[outcome](Error('private stale detail'));
   await new Promise(resolve=>setImmediate(resolve));

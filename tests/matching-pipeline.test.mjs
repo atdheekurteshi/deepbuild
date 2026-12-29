@@ -16,7 +16,7 @@ const raw = overrides => ({
   applyUrl:'https://example.test/jobs/1', datePosted:new Date().toISOString(), ...overrides,
 });
 const pipeline = (candidate, jobs) => deduplicateJobs(jobs).map(job => scoreJobMatch(candidate, job));
-const germanRisk = 'Required language (German) missing in candidate profile';
+const germanRisk = 'It asks for German';
 
 test('mixed-source pipeline keeps direct application and applies mandatory-language rejection', () => {
   const direct = normalizeJob(raw(), 'company', 'ats');
@@ -53,7 +53,7 @@ test('normalized C++ and C# jobs retain skill gates and do not infer German from
     assert.ok(!accepted.risks.includes(germanRisk));
     const [rejected] = pipeline({...candidate,skills:[]}, [job]);
     assert.equal(rejected.score, 0);
-    assert.deepEqual(rejected.risks, ['Core required title skill missing']);
+    assert.deepEqual(rejected.risks, ['A skill in the job title is not in your profile']);
   }
 });
 

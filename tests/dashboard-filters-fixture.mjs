@@ -33,7 +33,7 @@ export const calendarFollowUpMatches=[
  {id:'date-only',title:'Date-only follow-up due today',matchData:{status:'offer',followUpDate:'2026-11-28'}},
  {id:'invalid-day',title:'Invalid stored calendar date',matchData:{status:'applied',followUpDate:'2026-02-30'}},
 ];
-export const iconNames=['AlertCircle','BellRing','BrainCircuit','Briefcase','ChevronDown','Clock','MessageSquare','RefreshCw','Save','Search','SlidersHorizontal','Star','XCircle'];
+export const iconNames=['AlertCircle','BellRing','Briefcase','ChevronDown','Clock','MessageSquare','RefreshCw','Save','Search','SlidersHorizontal','Star','XCircle'];
 
 export async function buildDashboardFixture(matches=fixtureMatches){
  const result=await build({bundle:true,write:false,platform:'browser',format:'iife',stdin:{
@@ -46,9 +46,9 @@ export async function buildDashboardFixture(matches=fixtureMatches){
    const JobCard=({job})=><article>{job.title}</article>;
    const ${iconNames.join('=()=>null,')}=()=>null;
    ${dashboard}
-   const Harness=()=>{const [tab,setTab]=useState('search');return <Dashboard tab={tab} onTabChange={setTab} profile={{seniority:'mid',skills:[]}}
+   const Harness=()=>{const [tab,setTab]=useState('search');return <><nav><button onClick={()=>setTab('search')}>Jobs</button><button onClick={()=>setTab('tracker')}>Applications</button></nav><Dashboard tab={tab} onTabChange={setTab} profile={{seniority:'mid',skills:[]}}
       matches={${JSON.stringify(matches)}} isRefreshing={false} onRefresh={()=>{}}
-      onUpdateStatus={()=>{}} onUpdateDetails={()=>{}}/>;};
+      onUpdateStatus={()=>{}} onUpdateDetails={()=>{}}/></>;};
    createRoot(document.getElementById('root')).render(<Harness/>);`
  }});
  return result.outputFiles[0].text;

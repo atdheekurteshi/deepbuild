@@ -31,7 +31,7 @@ for (const width of [1100,375]) {
         else await route.continue();
       });
       await page.goto(origin);
-      for(const [header,expected] of [[summary('partial'),'incomplete'],[summary('ok'),null],[summary('unavailable'),'other sources'],['bad-json',null],[null,null]]){
+      for(const [header,expected] of [[summary('partial'),'may be missing'],[summary('ok'),null],[summary('unavailable'),'other places'],['bad-json',null],[null,null]]){
         value=header;await page.getByRole('button',{name:'Refresh jobs'}).click();
         await page.waitForFunction(()=>!document.querySelector('button').disabled);
         assert.equal(await page.getByText('Available developer role',{exact:true}).count(),1);

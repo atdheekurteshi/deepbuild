@@ -19,7 +19,7 @@ for(const width of [1100,375])test(`explicit consent, file draft and parse failu
   const page=await browser.newPage({viewport:{width,height:900}});await page.route('https://**/*',r=>r.abort());await page.goto(`http://127.0.0.1:${s.address().port}`);
   await page.locator('input[type=file]').setInputFiles({name:'cv.txt',mimeType:'text/plain',buffer:Buffer.from('Fixture CV')});await page.getByRole('alert').waitFor();assert.equal(fileCalls,0);
   await page.locator('#gdpr-consent').check();await page.locator('input[type=file]').setInputFiles({name:'cv2.txt',mimeType:'text/plain',buffer:Buffer.from('Fixture CV')});
-  await page.getByText('Successfully loaded text',{exact:false}).waitFor();assert.equal(await page.getByPlaceholder('Paste CV text here...').inputValue(),'Fixture Engineer English TypeScript');
+  await page.getByText('We read the text from',{exact:false}).waitFor();assert.equal(await page.getByPlaceholder('Paste CV text here...').inputValue(),'Fixture Engineer English TypeScript');
   await page.getByRole('button',{name:'Read my CV',exact:true}).click();await page.getByRole('alert').waitFor();assert.equal(await page.getByPlaceholder('Paste CV text here...').inputValue(),'Fixture Engineer English TypeScript');
   fail=false;await page.getByRole('button',{name:'Read my CV',exact:true}).click();await page.getByTestId('result').filter({hasText:'Fixture Engineer'}).waitFor();
  }finally{await browser.close();s.closeAllConnections();await new Promise(r=>s.close(r));}
